@@ -27,6 +27,24 @@ export function ConditionLabel({ condition }: { condition: Condition }) {
   );
 }
 
+/**
+ * The two top pre-loved grades get a tag of their own; other grades show as
+ * text only. Premium+ (dark, lime star) reads as a step above Premium (light).
+ */
+export function ConditionBadge({ condition, className = "" }: { condition: Condition; className?: string }) {
+  if (condition !== "premium-plus" && condition !== "premium") return null;
+  const colours =
+    condition === "premium-plus" ? "bg-forest-deep text-lime" : "bg-forest-soft text-forest ring-1 ring-forest/30";
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-sm px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${colours} ${className}`}
+    >
+      {condition === "premium-plus" ? <span aria-hidden="true">★</span> : null}
+      {CONDITION_LABELS[condition]}
+    </span>
+  );
+}
+
 /** Only for light-up soles checked to work in both shoes (showsLightUpBadge). */
 export function LightUpBadge({ className = "" }: { className?: string }) {
   return (

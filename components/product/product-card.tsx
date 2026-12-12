@@ -5,7 +5,7 @@ import { showsLightUpBadge } from "@/lib/catalog/light-up";
 import { isInStock, productHref, sizeLabel } from "@/lib/catalog/product-utils";
 import type { Product } from "@/lib/catalog/types";
 import { kidsAgeLabel } from "@/lib/sizes";
-import { LightUpBadge, SoldOutBadge, StatusBadge } from "./badges";
+import { ConditionBadge, LightUpBadge, SoldOutBadge, StatusBadge } from "./badges";
 import { ProductPrice } from "./product-price";
 
 export const PRODUCT_GRID_SIZES =
@@ -38,6 +38,7 @@ export function ProductCard({ product, eager = false }: { product: Product; eage
         <div className="absolute left-2 top-2 flex flex-wrap gap-1">
           {/* The sale tag sits by the price. */}
           <StatusBadge status={product.status} />
+          <ConditionBadge condition={product.condition} />
 
           {showsLightUpBadge(product.lightUp) ? <LightUpBadge /> : null}
           {!inStock ? <SoldOutBadge /> : null}

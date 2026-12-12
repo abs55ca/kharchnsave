@@ -216,6 +216,7 @@ Notes:
 | `supabase/migrations/20261122150000_product_deletion.sql` | Permanent product deletion with every order containing it: preview with a token, typed confirmation, refusals for unfinished orders, refunds due and paid-out commission, a deletion log; the append-only guards let only this function delete (see [Deleting a product permanently](#deleting-a-product-permanently)) |
 | `supabase/migrations/20261123120000_promotion_planner.sql` | Promotion planner (admin only): a discount percentage per product and the regular price it implies from the selling price, stored apart from prices and history; never shown to shoppers (see [Promotion planner](#promotion-planner)) |
 | `supabase/migrations/20261124120000_size_sales.sql` | Sales by size (Pricing page): discount rules by EU size per pricing group, previewed per product, applied and ended as one size sale; the price guard and repricing treat its products like campaign products (see [Sales by size](#sales-by-size)) |
+| `supabase/migrations/20261212120000_premium_conditions_and_unisex.sql` | Two higher pre-loved grades, Premium+ (stored `premium-plus`) and Premium, and the department `unisex` (one product listed under both Men and Women). Widening only: no row or function changes. Needed by the bulk shoe uploader ([`scripts/import-shoes/README.md`](scripts/import-shoes/README.md)); tested in `db-tests/shoe-import.test.ts` |
 | `db-tests/size-sales.test.ts` | Tests for that migration: rules, matching and rounding (agreeing with the form), eligibility and reasons, applying, repeats, stale previews, conflicts with campaigns, manual sales and repricing, ending, checkout prices |
 | `db-tests/promotions.test.ts` | Tests for that migration: access, proposals worked out by the database, stable percentages, and no change to prices, history, quotes or orders |
 | `db-tests/product-deletion.test.ts` | Tests for that migration on real PostgreSQL (permissions, what is deleted and kept, refusals, stale previews, retries, a race with checkout, the guards outside a deletion) |
@@ -538,9 +539,10 @@ The server checks these first, for clear messages, and the database enforces the
 
 | Rule | Detail |
 | --- | --- |
-| Pre-loved | One physical pair: exactly one EU size, stock 1 (for sale) or 0 (sold). Condition Excellent, Very Good or Good |
+| Pre-loved | One physical pair: exactly one EU size, stock 1 (for sale) or 0 (sold). Condition, highest first: Premium+, Premium, Excellent, Very Good or Good |
 | New (kids) | One or more sizes, each with whole-number stock from 0 to 9,999. Condition is always New |
 | Sizes | EU 15–50, whole or half sizes, no duplicates |
+| Department | Men, Women, Kids or **Unisex**: a unisex pair is one product (one size, one stock) that the shop lists under both Men and Women, in their filters, tabs and search |
 | Price | **Regular price**, typed in rupees (`8500`, `8,500.50`); stored as exact integer paisa; up to Rs. 10,00,000 |
 | Sale price | Optional. Above zero and **strictly below** the regular price (checked by the form and by the database). Empty means no sale; clearing it ends the sale. While set, it's what customers pay everywhere: product cards and pages, price sorting and filters, the cart, checkout quotes, orders, the free-delivery threshold and in-store sales. The shop shows it with the regular price struck through and a "20% OFF" badge (rounded down; "Sale" under 1%); the percentage is calculated, never stored. A sale that starts, changes or ends between a customer's quote and their order triggers the usual "something changed" step at checkout. Orders already placed keep their prices |
 | New products | Always created as drafts |

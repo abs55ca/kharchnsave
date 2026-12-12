@@ -95,13 +95,14 @@ export function kidsAgeLabel(sizes: number[]) {
 /** Adult EU sizes offered as shortcuts on the homepage. */
 export const ADULT_EU_SHORTCUTS = ADULT_SIZES.map((s) => s.eu);
 
-/** Short conversion string, e.g. "UK 9 · US 9.5". */
-export function sizeConversion(eu: number, department: "men" | "women" | "kids") {
+/** Short conversion string, e.g. "UK 9 · US 9.5"; unisex pairs give both US sizes ("US M 9.5 / W 11"). */
+export function sizeConversion(eu: number, department: "men" | "women" | "unisex" | "kids") {
   if (department === "kids") {
     const row = KIDS_SIZES.find((s) => s.eu === eu);
     return row ? `UK ${row.uk} · US ${row.us}` : null;
   }
   const row = ADULT_SIZES.find((s) => s.eu === eu);
   if (!row) return null;
+  if (department === "unisex") return `UK ${row.uk} · US M ${row.usMen} / W ${row.usWomen}`;
   return `UK ${row.uk} · US ${department === "men" ? row.usMen : row.usWomen}`;
 }

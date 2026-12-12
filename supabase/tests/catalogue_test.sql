@@ -195,7 +195,7 @@ select catalogue_tests.throws('blank name is rejected',
 
 select catalogue_tests.throws('unknown department is rejected',
   $q$ insert into public.products (item_code, slug, name, brand, department, item_status, condition, colour, price_paisa)
-      values ('TEST-X3', 'test-x3', 'X', 'X', 'unisex', 'preloved', 'good', 'Black', 100) $q$,
+      values ('TEST-X3', 'test-x3', 'X', 'X', 'teens', 'preloved', 'good', 'Black', 100) $q$,
   '23514', 'products_department_valid');
 
 select catalogue_tests.throws('unknown style is rejected',

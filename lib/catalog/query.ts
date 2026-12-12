@@ -5,7 +5,7 @@ import type { Condition, Department, ItemStatus, Style } from "./types";
  * Catalogue search/filter state. It lives in the URL so results can be
  * shared, bookmarked and restored with the back button.
  */
-export type SortKey = "newest" | "price-asc" | "price-desc";
+export type SortKey = "newest" | "price-asc" | "price-desc" | "condition";
 
 export type CatalogQuery = {
   q: string;
@@ -24,6 +24,7 @@ export const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: "newest", label: "Newest" },
   { value: "price-asc", label: "Price: low–high" },
   { value: "price-desc", label: "Price: high–low" },
+  { value: "condition", label: "Condition: best first" },
 ];
 
 export const PRICE_RANGES = [

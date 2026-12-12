@@ -1,7 +1,7 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import { getSupabase } from "@/lib/supabase/server";
-import { CONDITIONS, DEPARTMENT_ORDER, STYLE_LABELS } from "./labels";
+import { CONDITIONS, PRODUCT_DEPARTMENTS, STYLE_LABELS } from "./labels";
 import { lightUpFromColumns } from "./light-up";
 import { shopPrices } from "./pricing";
 import { productPhotoSrc } from "./photos";
@@ -99,7 +99,7 @@ function toProduct(row: ProductRow): Product {
     slug: row.slug,
     name: row.name,
     brand: row.brand,
-    department: oneOf<Department>(row.department, DEPARTMENT_ORDER, "department", row.slug),
+    department: oneOf<Department>(row.department, PRODUCT_DEPARTMENTS, "department", row.slug),
     styles: row.styles.map((s) => oneOf(s, STYLES, "style", row.slug)),
     status: oneOf(row.item_status, STATUSES, "item status", row.slug),
     condition: oneOf<Condition>(row.condition, CONDITION_VALUES, "condition", row.slug),

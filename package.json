@@ -13,7 +13,9 @@
     "db:verify": "node scripts/verify-catalogue.mjs",
     "qr": "tsx scripts/generate-qr.ts",
     "test:db": "vitest run --config vitest.db.config.mts",
-    "test:e2e:checkout": "node scripts/e2e-checkout-local.mjs"
+    "test:e2e:checkout": "node scripts/e2e-checkout-local.mjs",
+    "import:shoes": "tsx --tsconfig scripts/import-shoes/tsconfig.json scripts/import-shoes/index.mts",
+    "test:import-shoes": "vitest run --config scripts/import-shoes/vitest.config.mts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

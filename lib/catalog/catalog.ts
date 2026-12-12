@@ -1,7 +1,10 @@
 import {
+  CONDITION_LABELS,
+  CONDITION_RANK,
   CONDITIONS,
   DEPARTMENT_ORDER,
   DEPARTMENTS,
+  inDepartment,
   STATUS_LABELS,
   STYLE_LABELS,
 } from "./labels";
@@ -28,7 +31,7 @@ export async function getProductBySlug(slug: string) {
 
 export async function getNewestProducts(limit: number, department?: Product["department"]) {
   return sortProducts(
-    (await fetchPublishedProducts()).filter((p) => !department || p.department === department),
+    (await fetchPublishedProducts()).filter((p) => !department || inDepartment(p.department, department)),
     "newest",
   ).slice(0, limit);
 }
@@ -36,7 +39,7 @@ export async function getNewestProducts(limit: number, department?: Product["dep
 export async function getRelatedProducts(product: Product, limit = 4) {
   return sortProducts(
     (await fetchPublishedProducts()).filter(
-      (p) => p.department === product.department && p.id !== product.id,
+      (p) => p.id !== product.id && DEPARTMENT_ORDER.some((d) => inDepartment(product.department, d) && inDepartment(p.department, d)),
     ),
     "newest",
   ).slice(0, limit);
@@ -45,7 +48,7 @@ export async function getRelatedProducts(product: Product, limit = 4) {
 /** Smallest and largest size stocked for a department, or null if it has none. */
 export async function getSizeRange(department: Product["department"]) {
   const sizes = (await fetchPublishedProducts())
-    .filter((p) => p.department === department)
+    .filter((p) => inDepartment(p.department, department))
     .flatMap((p) => p.variants.map((v) => v.size));
   if (sizes.length === 0) return null;
   return { min: Math.min(...sizes), max: Math.max(...sizes) };
@@ -83,6 +86,8 @@ export type Facets = {
 const DEPARTMENT_KEYWORDS: Record<Product["department"], string[]> = {
   men: ["men", "mens", "man", "male", "gents"],
   women: ["women", "womens", "woman", "ladies", "female"],
+  // Unisex pairs are found by men's and women's words alike.
+  unisex: ["unisex", "men", "mens", "man", "male", "gents", "women", "womens", "woman", "ladies", "female"],
   kids: ["kids", "kid", "children", "child", "boys", "girls", "baby", "toddler"],
 };
 
@@ -105,6 +110,9 @@ function searchWords(product: Product) {
       ...product.styles.map((s) => STYLE_LABELS[s]),
       STATUS_LABELS[product.status],
       product.status === "preloved" ? "preloved used secondhand thrift" : "brand new",
+      // "Premium+" is found by "premium" (the + is dropped) and by "premium plus".
+      CONDITION_LABELS[product.condition],
+      product.condition === "premium-plus" ? "premium plus" : "",
       "shoes",
     ].join(" "),
   ).split(" ");
@@ -127,7 +135,7 @@ function variantsInSize(product: Product, query: CatalogQuery, ignoreSize: boole
 
 function matches(product: Product, query: CatalogQuery, except?: FacetKey) {
   if (!matchesSearch(product, query.q)) return false;
-  if (except !== "category" && query.categories.length && !query.categories.includes(product.department)) return false;
+  if (except !== "category" && query.categories.length && !query.categories.some((c) => inDepartment(product.department, c))) return false;
   if (except !== "type" && query.types.length && !query.types.includes(product.status)) return false;
   if (except !== "style" && query.styles.length && !product.styles.some((s) => query.styles.includes(s))) return false;
   if (except !== "brand" && query.brands.length && !query.brands.includes(slugify(product.brand))) return false;
@@ -149,6 +157,7 @@ export function sortProducts(products: Product[], sort: CatalogQuery["sort"]) {
     if (stock !== 0) return stock;
     if (sort === "price-asc" && a.price !== b.price) return a.price - b.price;
     if (sort === "price-desc" && a.price !== b.price) return b.price - a.price;
+    if (sort === "condition" && a.condition !== b.condition) return CONDITION_RANK[a.condition] - CONDITION_RANK[b.condition];
     return b.listedAt.localeCompare(a.listedAt);
   });
 }
@@ -179,7 +188,7 @@ function buildFacets(all: Product[], query: CatalogQuery): Facets {
     categories: countBy(
       without("category"),
       DEPARTMENT_ORDER,
-      (p, v) => p.department === v,
+      (p, v) => inDepartment(p.department, v),
       (v) => DEPARTMENTS[v].label,
     ),
     types: countBy(

@@ -17,7 +17,7 @@ const SHORTCUTS = [
     shoe: 0.74,
     below: 0.134,
     tilt: -20,
-    soon: true,
+    soon: false,
   },
   {
     label: "Women",
@@ -28,7 +28,7 @@ const SHORTCUTS = [
     shoe: 0.745,
     below: 0.084,
     tilt: -17,
-    soon: true,
+    soon: false,
   },
   {
     label: "Kids",

@@ -1,6 +1,10 @@
 import type { LightUp } from "./light-up";
 
-export type Department = "men" | "women" | "kids";
+/**
+ * Where a product is listed. "unisex" adult pairs appear in both the men's and
+ * the women's sections (labels.ts, inDepartment) from one product record.
+ */
+export type Department = "men" | "women" | "unisex" | "kids";
 
 export type Style =
   | "sneakers"
@@ -14,7 +18,8 @@ export type Style =
 /** Whether an item is brand new or has been worn before. */
 export type ItemStatus = "new" | "preloved";
 
-export type Condition = "new" | "excellent" | "very-good" | "good";
+/** Highest to lowest after "new": premium-plus (shown "Premium+"), premium, excellent, very-good, good. */
+export type Condition = "new" | "premium-plus" | "premium" | "excellent" | "very-good" | "good";
 
 export type ProductImage = {
   src: string;

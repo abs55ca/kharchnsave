@@ -28,7 +28,7 @@ import {
 import type { AdminPhoto, EditableProduct, PublicationStatus } from "@/lib/admin/products";
 import { onServerCopy, productFingerprint } from "@/lib/admin/product-sync";
 import { moveItem } from "@/lib/admin/reorder";
-import { CONDITION_LABELS, DEPARTMENTS, DEPARTMENT_ORDER, STYLE_LABELS } from "@/lib/catalog/labels";
+import { CONDITION_LABELS, DEPARTMENTS, PRODUCT_DEPARTMENTS, STYLE_LABELS } from "@/lib/catalog/labels";
 import { LIGHT_UP_CONDITIONS, lightUpDisclosure } from "@/lib/catalog/light-up";
 import { saleBadgeText } from "@/lib/catalog/pricing";
 import { labelNameFor } from "@/lib/labels/name-fit";
@@ -311,9 +311,9 @@ export function ProductEditor({ product, created = false, priceLock = null }: { 
                 aria-describedby={describedBy("department")}
                 className={`${INPUT} h-11`}
               >
-                {DEPARTMENT_ORDER.map((d) => (
+                {PRODUCT_DEPARTMENTS.map((d) => (
                   <option key={d} value={d}>
-                    {DEPARTMENTS[d].label}
+                    {d === "unisex" ? "Unisex (shown in Men and Women)" : DEPARTMENTS[d].label}
                   </option>
                 ))}
               </select>

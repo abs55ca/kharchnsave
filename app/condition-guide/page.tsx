@@ -64,6 +64,7 @@ export default function ConditionGuidePage() {
                     <Link href={catalogHref({ conditions: [c.value] })} className="link-underline">
                       {c.label}
                     </Link>
+                    {c.value === "premium-plus" ? <span className="mt-1 block text-xs font-medium text-muted">Highest grade</span> : null}
                   </th>
                   <td className="px-4 py-3 align-top text-ink/85">
                     <p className="font-medium text-ink">{c.summary}</p>

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { LightUpBadge, SaleBadge, StatusBadge } from "@/components/product/badges";
+import { ConditionBadge, LightUpBadge, SaleBadge, StatusBadge } from "@/components/product/badges";
 import { ProductGrid } from "@/components/product/product-card";
 import { ProductGallery } from "@/components/product/product-gallery";
 import { ProductPrice } from "@/components/product/product-price";
@@ -94,6 +94,7 @@ async function ProductDetails({ params }: Pick<PageProps<"/products/[slug]">, "p
           </h1>
           <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
             <StatusBadge status={product.status} />
+            <ConditionBadge condition={product.condition} />
             {showsLightUpBadge(product.lightUp) ? <LightUpBadge /> : null}
             <span>
               <span className="text-muted">Condition: </span>

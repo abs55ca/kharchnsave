@@ -1,5 +1,5 @@
 import { looksLikeBarcode } from "@/lib/barcodes/code";
-import { CONDITIONS, DEPARTMENT_ORDER, STYLE_LABELS } from "@/lib/catalog/labels";
+import { CONDITIONS, PRODUCT_DEPARTMENTS, STYLE_LABELS } from "@/lib/catalog/labels";
 import { ACTIVATION_MAX, LIGHT_UP_CONDITION_VALUES, type LightUpCondition } from "@/lib/catalog/light-up";
 import { slugify } from "@/lib/catalog/product-utils";
 import { formatPrice } from "@/lib/format";
@@ -279,7 +279,7 @@ export function validateProduct(
   else if (tooLong(values.brand, LIMITS.brand)) errors.brand = `Keep the brand under ${LIMITS.brand} characters.`;
   if (!values.colour) errors.colour = "Enter the colour, e.g. “White/Orange”.";
   else if (tooLong(values.colour, LIMITS.colour)) errors.colour = `Keep the colour under ${LIMITS.colour} characters.`;
-  if (!DEPARTMENT_ORDER.includes(values.department)) errors.department = "Choose a department.";
+  if (!PRODUCT_DEPARTMENTS.includes(values.department)) errors.department = "Choose a department.";
   if (values.itemStatus === "preloved" && !PRELOVED_CONDITIONS.includes(values.condition)) {
     errors.condition = "Choose the pair’s condition.";
   }
