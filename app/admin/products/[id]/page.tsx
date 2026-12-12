@@ -4,12 +4,14 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { AccessNotice } from "@/components/admin/access-notice";
 import { AdminNav } from "@/components/admin/admin-nav";
+import { OfflineSalePanel } from "@/components/admin/offline-sale-panel";
 import { ProductDeletePanel } from "@/components/admin/product-delete-panel";
 import { ProductEditor } from "@/components/admin/product-editor";
 import { RefreshOnReturn } from "@/components/admin/refresh-on-return";
 import { RequestScope } from "@/components/admin/agent-forms";
 import { ProductPricingPanel } from "@/components/admin/pricing-forms";
 import { getProductPricing, type ProductPricing } from "@/lib/admin/pricing";
+import { rupeesToPaisa } from "@/lib/admin/product-input";
 import type { DeletionPreview } from "@/lib/admin/product-deletion";
 import { getDeletionPreview, getEditableProduct, type EditableProduct } from "@/lib/admin/products";
 import { getAdminPageClient } from "@/lib/auth/admin";
@@ -62,6 +64,8 @@ async function EditProduct({ params, searchParams }: PageProps<"/admin/products/
   else console.error("[admin]", (pricingRead.reason as Error).message);
   if (deletionRead.status === "fulfilled") deletion = deletionRead.value;
   else console.error("[admin]", (deletionRead.reason as Error).message);
+  // What a customer pays now (the sale price while one is set): what a sale outside the website is recorded at.
+  const shopPrice = rupeesToPaisa(product.values.salePrice || product.values.price);
   const priceLock = pricing?.mode === "auto"
     ? "Priced automatically from its score: change it in “Pricing” below, or switch it to a manual price there."
     : pricing?.campaign
@@ -81,6 +85,21 @@ async function EditProduct({ params, searchParams }: PageProps<"/admin/products/
       <h1 className="mt-1 mb-6 text-2xl font-extrabold tracking-tight md:text-3xl">{product.values.name}</h1>
       {/* Keyed by product: re-renders keep the editor's own state; it decides what to do with a newer copy. */}
       <ProductEditor key={product.id} product={product} created={created === "1"} priceLock={priceLock} />
+      {shopPrice !== null ? (
+        <div className="mt-10">
+          <RequestScope>
+            <OfflineSalePanel
+              key={product.id}
+              productId={product.id}
+              itemCode={product.values.itemCode}
+              preloved={product.values.itemStatus === "preloved"}
+              published={product.status === "published"}
+              pricePaisa={shopPrice}
+              sizes={product.values.sizes.map((s) => ({ sku: s.sku ?? "", size: s.size, stock: Number(s.stock), reserved: s.reserved ?? 0 }))}
+            />
+          </RequestScope>
+        </div>
+      ) : null}
       {pricing ? (
         <div className="mt-10">
           <RequestScope>

@@ -24,11 +24,13 @@ import {
   type PublicationStatus,
 } from "@/lib/admin/products";
 import { BULK_PUBLISH_BATCH } from "@/lib/admin/bulk-publish";
+import { describeOrderError } from "@/lib/admin/orders";
 import { answerForDbError, type BlockedReason } from "@/lib/admin/request-outcome";
 import { getAdminClient, type AdminAccess, type AdminSessionClient } from "@/lib/auth/admin";
 import { photoCacheTag, photoObjectPath, PRODUCT_PHOTOS_BUCKET, UUID_PATTERN } from "@/lib/catalog/photos";
 import { fullName } from "@/lib/catalog/product-utils";
 import { CATALOGUE_TAG } from "@/lib/catalog/supabase-catalog";
+import { formatPrice } from "@/lib/format";
 
 /*
  * Product management actions. Each one is a public endpoint, so each one
@@ -492,6 +494,104 @@ export async function deleteProductAction(_previous: DeleteProductState, formDat
     deletedItemCode: result.item_code,
     message: `${result.replayed ? "Already deleted earlier: " : "Deleted "}${result.item_code}${orders ? ` and ${orders} order${orders === 1 ? "" : "s"}` : ""}.`,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Sold outside the website: in person, on WhatsApp or Instagram, at a stall
+// (public.admin_record_in_store_sale, supabase/migrations/20261031130000_guest_orders.sql)
+// ---------------------------------------------------------------------------
+
+/** Shaped for useRequestAction (components/admin/agent-forms.tsx): one request id per sale, retried unchanged when unconfirmed. */
+export type OfflineSaleState = {
+  ok: boolean;
+  message: string | null;
+  done?: boolean;
+  uncertain?: boolean;
+  blocked?: BlockedReason;
+  /** The sale's order, once recorded. */
+  orderId?: string;
+  orderNumber?: string;
+  /** The price the database charges now, when it differs from the one the form showed: confirm again at this price. */
+  currentPricePaisa?: number;
+};
+
+type QuoteLine = { status: string; unit_price_paisa: number; available: number; price_changed: boolean };
+
+/**
+ * Records a sale made outside the website, the same way as a sale in the
+ * shop: a completed, paid order (channel "in_store", listed under Orders)
+ * and the pair taken out of stock ("in_store_sale" in the stock ledger), so
+ * the website shows it as sold at once. The database refuses a pair that
+ * is already sold or held for an online order, and a price that changed
+ * since the page loaded (the form then shows the new price to confirm).
+ */
+export async function recordOfflineSaleAction(_previous: OfflineSaleState, formData: FormData): Promise<OfflineSaleState> {
+  const requestId = formData.get("requestId");
+  const productId = readProductId(formData);
+  const sku = formData.get("sku");
+  const quantity = Number(formData.get("quantity"));
+  const unitPrice = Number(formData.get("unitPricePaisa"));
+  if (typeof requestId !== "string" || !UUID_PATTERN.test(requestId) || !productId
+    || typeof sku !== "string" || !sku || sku.length > 100
+    || !Number.isInteger(quantity) || quantity < 1 || quantity > 999
+    || !Number.isInteger(unitPrice) || unitPrice < 0 || unitPrice > LIMITS.priceRupees * 100) {
+    return { ok: false, message: "This form is out of date. Reload the page." };
+  }
+
+  const { access, supabase } = await getAdminClient();
+  if (!supabase) {
+    const blocked: BlockedReason =
+      access.status === "signed-out" ? "signed_out" : access.status === "unavailable" ? "unavailable" : "no_access";
+    return { ok: false, blocked, message: accessMessage(access) };
+  }
+
+  const { data, error } = await supabase.rpc("admin_record_in_store_sale", {
+    p_request_id: requestId,
+    p_lines: [{ sku, quantity, unit_price_paisa: unitPrice }],
+  });
+  if (error) {
+    const answer = answerForDbError(error);
+    if (answer.uncertain) return { ok: false, uncertain: true, message: "No answer from the database." };
+    if (answer.blocked) return { ok: false, blocked: answer.blocked, message: "It couldn’t be checked right now." };
+    if (error.hint !== "in_store_unpublished") console.error("[admin] Recording a sale failed:", error.code);
+    return { ok: false, message: describeOrderError(error) };
+  }
+
+  const result = data as { result: string; id?: string; order_number?: string; quote?: { lines?: QuoteLine[] } };
+  if (result.result === "placed" || result.result === "existing") {
+    updateTag(CATALOGUE_TAG);
+    refresh();
+    return {
+      ok: true,
+      done: true,
+      orderId: result.id,
+      orderNumber: result.order_number,
+      message: `${result.result === "existing" ? "Already recorded earlier" : "Marked as sold"}: order ${result.order_number}.`,
+    };
+  }
+  if (result.result === "mismatch") {
+    return { ok: false, message: "This form was already used for a different sale. Reload the page." };
+  }
+  if (result.result === "quote_changed") {
+    const line = result.quote?.lines?.[0];
+    refresh(); // the page shows the current stock and price
+    if (!line || line.status === "unavailable") return { ok: false, message: "This size no longer exists. Reload the page." };
+    if (line.status === "sold_out") {
+      return { ok: false, message: "It isn’t in stock any more: it’s already sold, or held for an online order. Nothing was recorded." };
+    }
+    if (line.status === "reduced") {
+      return { ok: false, message: `Only ${line.available} left in stock. Lower the quantity. Nothing was recorded.` };
+    }
+    if (line.price_changed) {
+      return {
+        ok: false,
+        currentPricePaisa: line.unit_price_paisa,
+        message: `Its price changed to ${formatPrice(line.unit_price_paisa / 100)} since this page loaded. Nothing was recorded: check the price and confirm again.`,
+      };
+    }
+  }
+  console.error("[admin] Recording a sale: unexpected answer.");
+  return { ok: false, uncertain: true, message: "Unexpected answer from the database." };
 }
 
 // ---------------------------------------------------------------------------

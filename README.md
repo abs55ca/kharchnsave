@@ -50,7 +50,7 @@ npm start          # serve the production build
 | `/size-guide`, `/condition-guide`, `/delivery-returns` | Help pages |
 | `/coming-soon`, `/about`, `/account` | Supporting pages |
 | `/admin/login`, `/admin/mfa`, `/admin` | Staff sign-in, two-step verification (authenticator app) and the admin dashboard (see [Admin area](#admin-area)) |
-| `/admin/products`, `/admin/products/new`, `/admin/products/[id]` | Product list (search, status filters, pages), create and edit screens, photos, publishing (see [Product management](#product-management)) |
+| `/admin/products`, `/admin/products/new`, `/admin/products/[id]` | Product list (search, status filters, pages), create and edit screens, photos, publishing (see [Product management](#product-management)); **Sold outside the website** on the edit screen records a pair sold in person, on WhatsApp or Instagram as a paid in-store order and takes it out of stock (`admin_record_in_store_sale`) |
 | `/product-photos/[productId]/[file]` | Shoppers' view of uploaded product photos (published products only) |
 | `/admin/scan`, `/admin/products/[id]/labels` | In-store barcode lookup and label printing (see [Barcodes and labels](#barcodes-and-labels)) |
 | `/links`, `/qr` | Links page (Instagram, Facebook, shop) and the permanent merchandise QR address that redirects to it (see [Links page and merchandise QR code](#links-page-and-merchandise-qr-code)) |
