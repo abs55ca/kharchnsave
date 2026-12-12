@@ -2238,6 +2238,55 @@ from getting exactly the same price.
 `20261124120000_size_sales.sql`), then `20261126120000_price_spread_after_ending.sql`, then deploy. The setting starts at 0. Without the migration, the
 Settings form says the spread needs it and everything else works as before.
 
+## Contact form and order emails
+
+**Contact Us** (`/contact`, linked from the footer, the header, the Delivery & Returns page and each
+customer's order page) sends a message to the shop's inbox. The owner also gets an email for every
+new order. Both are sent with [Resend](https://resend.com) from the Netlify site's server code.
+
+- **Contact form:** topic (help with an order, return or refund, exchange or size problem,
+  complaint, something else), name, phone/WhatsApp and/or email (at least one), optional order
+  number, message.
+  - Links can pre-fill it, e.g. `/contact?topic=order&order=KO-100001` from an order page.
+  - Checked in the browser and again on the server ([`lib/contact/input.ts`](lib/contact/input.ts)).
+  - Protected by the same Cloudflare Turnstile widget as checkout, with its own action
+    (`contact`), so a checkout token can't be used there or the other way round. A hidden field
+    catches simple bots: they're told it worked and nothing is sent.
+  - The email's Reply-To is the customer's email when they gave one.
+  - Each message has its own key, used as Resend's idempotency key, so a retry never sends it twice.
+- **New-order email:** order number, time, customer name, phone, city, address, landmark, note,
+  items, discount, delivery, the total to collect, the hold time and a link to the admin orders.
+  - Sent only for a new order, not when a retry returns an existing one; the order number is
+    the idempotency key.
+  - Sent after the customer has their answer (`after()`), so a slow or failed email never delays
+    or fails an order. A failure is logged without personal details.
+- **Plain text only**, so nothing a customer types becomes HTML.
+
+**Setup (owner).**
+
+1. Create a [Resend](https://resend.com) account **with the email that should receive the
+   messages**. Until a domain is verified, Resend's test sender (`onboarding@resend.dev`) can only
+   deliver to the account's own address.
+2. In Resend → **API Keys**, create a key with **Sending access**.
+3. In Netlify → **Site configuration → Environment variables**, add:
+   - `RESEND_API_KEY`: the key (secret; never commit it).
+   - `NOTIFY_EMAIL`: the address to receive orders and messages (comma-separated for several).
+   - Optional `EMAIL_FROM`, e.g. `Kharch n Save <orders@kharchnsave.pk>`, once that domain is
+     verified in Resend (it can then deliver to any address).
+4. Redeploy (**Deploys → Trigger deploy**). Environment variables take effect on the next deploy.
+
+The contact form also needs the Turnstile keys (`TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, as
+for checkout) and the site's hostname allowed on that Turnstile widget. Without the email or
+Turnstile settings, `/contact` says messages can't be sent right now, and orders work as before
+without an email.
+
+**Tests.** Unit tests cover the checks and both emails. `scripts/e2e-checkout-local.mjs` runs a
+local stand-in for Resend (`RESEND_API_URL`, honoured only on `127.0.0.1`) and checks, in a real
+browser:
+- a new order sends exactly one email (also when double-submitted);
+- a contact message arrives with its Reply-To;
+- the hidden field sends nothing.
+
 ## Enabling online payments
 
 Only cash on delivery is built. Card or wallet payments (for example JazzCash or

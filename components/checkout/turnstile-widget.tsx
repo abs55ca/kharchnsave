@@ -46,8 +46,11 @@ export function TurnstileWidget({
   resetSignal,
   onToken,
   onUnavailable,
+  action = "place_order",
 }: {
   siteKey: string;
+  /** Must match what the server checks (lib/checkout/turnstile.ts). */
+  action?: string;
   cData: string;
   /** Change this number to ask for a fresh check. */
   resetSignal: number;
@@ -68,7 +71,7 @@ export function TurnstileWidget({
         if (cancelled || !container.current) return;
         widgetId.current = turnstile.render(container.current, {
           sitekey: siteKey,
-          action: "place_order",
+          action,
           cData,
           "refresh-expired": "auto",
           callback: (token: string) => callbacks.current.onToken(token),
@@ -88,7 +91,7 @@ export function TurnstileWidget({
       if (widgetId.current && window.turnstile) window.turnstile.remove(widgetId.current);
       widgetId.current = null;
     };
-  }, [siteKey, cData]);
+  }, [siteKey, cData, action]);
 
   useEffect(() => {
     if (resetSignal > 0 && widgetId.current && window.turnstile) {

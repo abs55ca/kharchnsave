@@ -76,7 +76,8 @@ export type SubmitDeps = {
   registerAttempt: (client: string | null) => Promise<DbResult<AttemptResult>>;
   verifyTurnstile: (token: string, key: string, remoteIp: string | null) => Promise<TurnstileOutcome>;
   place: (key: string, order: OrderBody) => Promise<DbResult<PlaceResult>>;
-  onPlaced?: () => void;
+  /** A NEW order was placed (not a retry's answer): the order and who placed it. */
+  onPlaced?: (order: CustomerOrderView, customer: OrderBody["customer"]) => void;
   logError?: (where: string, error: { code?: string } | null) => void;
 };
 
@@ -137,7 +138,7 @@ export async function submitOrder(input: SubmitInput, deps: SubmitDeps): Promise
   switch (result.result) {
     case "placed":
     case "existing":
-      if (result.result === "placed") deps.onPlaced?.();
+      if (result.result === "placed") deps.onPlaced?.(result.order, order.customer);
       return { status: "placed", order: result.order };
     case "quote_changed":
       return { status: "quote_changed", quote: result.quote };

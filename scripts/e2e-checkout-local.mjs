@@ -25,6 +25,7 @@
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import http from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -91,6 +92,7 @@ const database = new EmbeddedPostgres({
 });
 const children = [];
 let shim;
+let emailServer;
 let exitCode = 1;
 
 try {
@@ -142,6 +144,31 @@ try {
   // every run) are compiled into the build, server code included.
   await run(process.execPath, ["node_modules/next/dist/bin/next", "build"], common, "next build");
 
+  // A stand-in for Resend's email API: it records what would have been sent
+  // (lib/email/resend.ts accepts it only on 127.0.0.1). GET lists them.
+  const sentEmails = [];
+  const emailPort = await freePort();
+  emailServer = http.createServer((req, res) => {
+    if (req.method === "GET") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(sentEmails));
+      return;
+    }
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      try {
+        sentEmails.push({ ...JSON.parse(body), idempotency_key: req.headers["idempotency-key"] ?? null });
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ id: `local-${sentEmails.length}` }));
+      } catch {
+        res.writeHead(400).end();
+      }
+    });
+  });
+  await new Promise((resolve) => emailServer.listen(emailPort, "127.0.0.1", resolve));
+  const emailUrl = `http://127.0.0.1:${emailPort}/emails`;
+
   const ports = { pass: await freePort(), spent: await freePort(), fail: await freePort() };
   for (const [name, port] of Object.entries(ports)) {
     children.push(startServer(port, {
@@ -154,11 +181,14 @@ try {
       CLIENT_IP_SOURCE: "none",
       SUPABASE_SECRET_KEY: serviceKey,
       AGENT_LINK_ORIGIN: `http://127.0.0.1:${port}`,
+      RESEND_API_KEY: "re_local_e2e_only",
+      NOTIFY_EMAIL: "owner@test.invalid",
+      RESEND_API_URL: emailUrl,
     }));
   }
   for (const port of Object.values(ports)) await waitFor(`http://127.0.0.1:${port}/order`);
 
-  await run(process.execPath, ["node_modules/@playwright/test/cli.js", "test", ...(process.env.E2E_SPECS ? process.env.E2E_SPECS.split(",") : ["e2e/checkout-local.spec.ts", "e2e/referrals-local.spec.ts", "e2e/pricing-local.spec.ts", "e2e/product-deletion-local.spec.ts", "e2e/photo-order-local.spec.ts", "e2e/promotions-local.spec.ts", "e2e/size-sales-local.spec.ts", "e2e/bulk-publish-local.spec.ts"])], {
+  await run(process.execPath, ["node_modules/@playwright/test/cli.js", "test", ...(process.env.E2E_SPECS ? process.env.E2E_SPECS.split(",") : ["e2e/checkout-local.spec.ts", "e2e/referrals-local.spec.ts", "e2e/pricing-local.spec.ts", "e2e/product-deletion-local.spec.ts", "e2e/photo-order-local.spec.ts", "e2e/promotions-local.spec.ts", "e2e/size-sales-local.spec.ts", "e2e/bulk-publish-local.spec.ts", "e2e/contact-local.spec.ts"])], {
     E2E_LOCAL_STACK: "1",
     E2E_BASE_URL: `http://127.0.0.1:${ports.pass}`,
     E2E_BASE_URL_SPENT: `http://127.0.0.1:${ports.spent}`,
@@ -168,6 +198,7 @@ try {
     E2E_ADMIN_ID: adminId,
     E2E_GATEWAY_SECRET: gatewaySecret,
     E2E_SUPABASE_URL: shim.url,
+    E2E_EMAILS_URL: emailUrl,
   }, "playwright");
   exitCode = 0;
 } catch (error) {
@@ -175,6 +206,7 @@ try {
 } finally {
   for (const child of children) child.kill();
   await shim?.close().catch(() => {});
+  emailServer?.close();
   await database.stop().catch(() => {});
   rmSync(dir, { recursive: true, force: true });
 }

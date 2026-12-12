@@ -46,8 +46,11 @@ export default function DeliveryReturnsPage() {
             Returns and exchanges
           </h2>
           <p className="mt-2">
-            Questions about a return or an exchange? Ask us when we contact you to confirm your order, or reply to that
-            message at any time.
+            Need to return a pair, swap a size or ask about a refund?{" "}
+            <Link href="/contact?topic=return" className="font-semibold text-forest link-underline">
+              Send us a message
+            </Link>{" "}
+            with your order number and we&apos;ll get back to you.
           </p>
         </section>
 

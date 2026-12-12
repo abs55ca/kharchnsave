@@ -42,6 +42,8 @@ describe("submitOrder", () => {
     expect(d.registerAttempt).toHaveBeenCalledWith("ip:abc");
     expect(d.verifyTurnstile).toHaveBeenCalledWith("token", KEY, "203.0.113.5");
     expect(d.onPlaced).toHaveBeenCalledOnce();
+    // With the order and who placed it (for the owner's email).
+    expect(d.onPlaced).toHaveBeenCalledWith(ORDER, expect.objectContaining({ name: "Ayesha Khan", phone: "+923001234567", city: "Lahore" }));
   });
 
   it("is closed while checkout is disabled", async () => {

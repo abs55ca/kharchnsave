@@ -76,6 +76,13 @@ async function openCheckout(page: Page, base: string, name = "Ayesha Khan") {
 }
 
 const placeButton = (page: Page) => page.getByRole("button", { name: /Place order/ });
+
+type SentEmail = { to: string[]; subject: string; text: string; idempotency_key: string | null };
+/** What the site has emailed so far (the local Resend stand-in in scripts/e2e-checkout-local.mjs). */
+async function sentEmails(): Promise<SentEmail[]> {
+  return (await fetch(process.env.E2E_EMAILS_URL!)).json();
+}
+const orderEmails = async (orderNumber: string) => (await sentEmails()).filter((e) => e.subject.startsWith(`New order ${orderNumber}:`));
 const attemptKey = (page: Page) =>
   page.evaluate((key) => (JSON.parse(localStorage.getItem(key) ?? "null") as { key: string } | null)?.key ?? null, ATTEMPT);
 
@@ -106,6 +113,18 @@ test("a successful order: stock held once, and the private order page", async ({
   expect(await ordersFor(key!)).toHaveLength(1);
   expect(await stock(sku)).toEqual({ stock: 3, reserved: 2 });
   expect(await page.evaluate((k) => localStorage.getItem(k), ATTEMPT)).toBeNull();
+
+  // The owner gets one email with everything needed to confirm it.
+  const [{ order_number }] = await ordersFor(key!);
+  await expect.poll(async () => (await orderEmails(order_number)).length).toBe(1);
+  const [mail] = await orderEmails(order_number);
+  expect(mail.to).toEqual(["owner@test.invalid"]);
+  expect(mail.subject.startsWith(`New order ${order_number}: Rs. `)).toBe(true);
+  expect(mail.subject.endsWith(", Lahore")).toBe(true);
+  expect(mail.idempotency_key).toBe(`order-${order_number}`);
+  for (const part of ["Name: Ayesha Khan", "Phone: +923001234567", "Address: House 12, Street 4, Model Town", "2 × Testbrand Checkout Sneakers, EU 40 (new): Rs. 3,000", "Total to collect: Rs."]) {
+    expect(mail.text).toContain(part);
+  }
 });
 
 test("double submission: a double click and two tabs at once place one order", async ({ context, page }) => {
@@ -131,6 +150,14 @@ test("double submission: a double click and two tabs at once place one order", a
   await expect(other).toHaveURL(new RegExp(`/order#k=${sharedKey}$`));
   expect(await ordersFor(sharedKey!)).toHaveLength(1);
   expect(await stock(two.sku)).toEqual({ stock: 4, reserved: 1 });
+
+  // One email per order, however many times it was submitted.
+  for (const k of [key!, sharedKey!]) {
+    const [{ order_number }] = await ordersFor(k);
+    await expect.poll(async () => (await orderEmails(order_number)).length).toBe(1);
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(await orderEmails(order_number)).toHaveLength(1);
+  }
 });
 
 test("response lost after the order commits: retrying and refreshing never order twice", async ({ page }) => {

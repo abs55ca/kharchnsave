@@ -98,9 +98,14 @@ export function OrderStatus() {
             {copied ? "Link copied" : "Copy link"}
           </button>
         </div>
-        <Link href="/shop" className="mt-5 inline-block text-sm font-semibold text-forest link-underline">
-          Continue shopping
-        </Link>
+        <div className="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-sm font-semibold">
+          <Link href={`/contact?topic=order&order=${encodeURIComponent(order.order_number)}`} className="text-forest link-underline">
+            Need help with this order?
+          </Link>
+          <Link href="/shop" className="text-forest link-underline">
+            Continue shopping
+          </Link>
+        </div>
       </section>
       <section aria-labelledby="order-items" className="rounded-lg bg-cream p-5">
         <h2 id="order-items" className="text-base font-bold">

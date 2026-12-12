@@ -22,6 +22,8 @@ import { createHash, randomUUID } from "node:crypto";
  */
 
 export const TURNSTILE_ACTION = "place_order";
+/** The contact form (app/contact): its own action, so a checkout token can't be used there or the other way round. */
+export const CONTACT_TURNSTILE_ACTION = "contact";
 const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
 export type TurnstileOutcome =
@@ -50,6 +52,8 @@ export async function verifyTurnstile(
     remoteIp: string | null;
     hostnames: string[];
     allowTestingKeys?: boolean;
+    /** The widget's action; default the checkout's. */
+    action?: string;
     fetchImpl?: typeof fetch;
     timeoutMs?: number;
   },
@@ -96,7 +100,7 @@ export async function verifyTurnstile(
     // A testing key can't carry our action or cData: accepted only in local tests.
     return options.allowTestingKeys ? { ok: true } : { ok: false, reason: "invalid" };
   }
-  if (result.action !== TURNSTILE_ACTION || result.cdata !== cdataFor(options.checkoutKey)) {
+  if (result.action !== (options.action ?? TURNSTILE_ACTION) || result.cdata !== cdataFor(options.checkoutKey)) {
     return { ok: false, reason: "invalid" };
   }
   if (options.hostnames.length > 0 && !options.hostnames.includes((result.hostname ?? "").toLowerCase())) {

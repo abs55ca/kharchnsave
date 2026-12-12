@@ -70,7 +70,7 @@ export function SiteHeader() {
             ))}
           </ul>
           <ul className="flex items-center gap-5 text-[13px] text-muted">
-            {HELP_NAV.slice(0, 2).map((link) => (
+            {HELP_NAV.filter((l) => l.href === "/size-guide" || l.href === "/contact").map((link) => (
               <li key={link.href}>
                 <Link href={link.href} className="hover:text-forest hover:underline">
                   {link.label}

@@ -115,6 +115,15 @@ describe("Turnstile verification", () => {
     expect(await verify(respond({ ...passed, action: "login" }) as unknown as typeof fetch)).toEqual({ ok: false, reason: "invalid" });
   });
 
+  it("the contact form's tokens are its own: not accepted for checkout, and the other way round", async () => {
+    const contact = { ...passed, action: "contact" };
+    expect(await verify(respond(contact) as unknown as typeof fetch)).toEqual({ ok: false, reason: "invalid" });
+    const asContact = (fetchImpl: typeof fetch) =>
+      verifyTurnstile("token", { secret: "secret", checkoutKey: KEY, remoteIp: null, hostnames: [], action: "contact", fetchImpl });
+    expect(await asContact(respond(contact) as unknown as typeof fetch)).toEqual({ ok: true });
+    expect(await asContact(respond(passed) as unknown as typeof fetch)).toEqual({ ok: false, reason: "invalid" });
+  });
+
   it("checks the hostname when one is configured", async () => {
     expect(await verify(respond(passed) as unknown as typeof fetch, ["other.example"])).toEqual({ ok: false, reason: "invalid" });
     expect(await verify(respond(passed) as unknown as typeof fetch, ["shop.example"])).toEqual({ ok: true });
