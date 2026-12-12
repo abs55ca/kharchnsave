@@ -70,7 +70,7 @@ export function SaleBadge({ text, className = "" }: { text: string; className?: 
 export function SoldOutBadge({ className = "" }: { className?: string }) {
   return (
     <span
-      className={`inline-flex items-center rounded-sm bg-white px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-ink ring-1 ring-line ${className}`}
+      className={`inline-flex items-center rounded-sm bg-danger px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-white ${className}`}
     >
       Sold out
     </span>
