@@ -2,14 +2,16 @@
 
 import Image from "next/image";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
-import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, ExpandIcon } from "@/components/icons";
+import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, ZoomInIcon, ZoomOutIcon } from "@/components/icons";
 import { largestLoadedCopy, loadedDirectly } from "@/lib/catalog/loaded-photo";
 import type { ProductImage } from "@/lib/catalog/types";
 
 /*
  * The product photos: a row of photos that scrolls sideways (swipe on phones,
  * the arrows, the thumbnails or the arrow keys), snapping one photo at a time.
- * A tap on a photo, or the expand button, opens them full screen.
+ * A tap on a photo, or the zoom button, opens them full screen, where a
+ * photo can be zoomed (double-tap, pinch, a click or the zoom button) and
+ * dragged around.
  *
  * The scroll position is the one source of truth: the buttons only scroll the
  * row, and the shown photo's number is read back from where it lands.
@@ -84,8 +86,9 @@ function useThumbInView(strip: RefObject<HTMLElement | null>, index: number) {
   }, [strip, index]);
 }
 
-const ROW =
-  "flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
+const ROW_BASE =
+  "flex snap-x snap-mandatory overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
+const ROW = `${ROW_BASE} overflow-x-auto`;
 
 function Photo({
   image,
@@ -114,6 +117,7 @@ function Photo({
           src={loadedCopy}
           alt=""
           aria-hidden="true"
+          draggable={false}
           decoding="sync"
           className={`absolute inset-0 size-full ${fit}`}
           style={position}
@@ -223,7 +227,8 @@ export function ProductGallery({ images, name }: { images: ProductImage[]; name:
   const go = (i: number) => scrollToPhoto(track.current, i);
 
   return (
-    <div className="flex flex-col gap-3">
+    // min-w-0: a long thumbnail strip scrolls instead of widening the page's grid column (and the photo with it).
+    <div className="flex min-w-0 flex-col gap-3">
       <div className="relative" role="region" aria-roledescription="carousel" aria-label={`${name} photos`}>
         <ul
           ref={track}
@@ -268,10 +273,10 @@ export function ProductGallery({ images, name }: { images: ProductImage[]; name:
         <button
           type="button"
           onClick={() => setViewerFrom(index)}
-          aria-label="View photos full screen"
+          aria-label="Zoom photo"
           className="absolute right-2 top-2 z-10 inline-flex size-10 items-center justify-center rounded-full bg-white/90 text-ink shadow-md transition hover:bg-white md:right-3 md:top-3"
         >
-          <ExpandIcon width={18} height={18} strokeWidth={2} />
+          <ZoomInIcon width={20} height={20} strokeWidth={2} />
         </button>
       </div>
 
@@ -293,7 +298,168 @@ export function ProductGallery({ images, name }: { images: ProductImage[]; name:
   );
 }
 
-/** The photos full screen: swipe, arrows, arrow keys, thumbnails; Esc or × closes. */
+type Point = { x: number; y: number };
+/** A zoomed photo: scaled from its slide's top-left corner, then moved by x, y (px). */
+type Zoom = { scale: number; x: number; y: number; animate: boolean };
+
+const NO_ZOOM: Zoom = { scale: 1, x: 0, y: 0, animate: true };
+/** A double-tap, a click or the zoom button zooms to this. */
+const TAP_ZOOM = 2.5;
+/** Pinching goes up to this. */
+const MAX_ZOOM = 4;
+
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+const middle = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
+/** `zoom` changed to `scale`, keeping the spot under `at` in place. */
+function zoomAt(zoom: Zoom, scale: number, at: Point, animate: boolean): Zoom {
+  const k = scale / zoom.scale;
+  return { scale, x: at.x - (at.x - zoom.x) * k, y: at.y - (at.y - zoom.y) * k, animate };
+}
+
+/**
+ * Keeps a zoomed photo on screen: it can't be dragged past its edges, and a
+ * side that's still narrower than the screen stays centred. The photo is
+ * shown whole (object-contain) in a w × h slide.
+ */
+function settle(zoom: Zoom, box: { w: number; h: number }, image: { width: number; height: number }): Zoom {
+  const scale = Math.min(MAX_ZOOM, Math.max(1, zoom.scale));
+  if (scale < 1.02) return { ...NO_ZOOM, animate: zoom.animate };
+  const width = image.width || box.w;
+  const height = image.height || box.h;
+  const fit = Math.min(box.w / width, box.h / height);
+  const axis = (position: number, slide: number, photo: number) => {
+    const shown = photo * fit * scale; // the photo's length on screen
+    const before = ((slide - photo * fit) / 2) * scale; // the empty band before it
+    if (shown <= slide) return (slide - slide * scale) / 2;
+    return Math.min(-before, Math.max(slide - before - shown, position));
+  };
+  return { scale, x: axis(zoom.x, box.w, width), y: axis(zoom.y, box.h, height), animate: zoom.animate };
+}
+
+type Gesture =
+  | { kind: "drag"; start: Point; from: Zoom; moved: boolean }
+  | { kind: "pinch"; startDistance: number; startMiddle: Point; from: Zoom; moved: true };
+
+/**
+ * One photo in the full-screen viewer. Not zoomed, a swipe scrolls to the
+ * next photo as usual. Zoomed in, the row is held still and a drag moves
+ * the photo instead. Double-tap (touch) or click (mouse) zooms in at that
+ * spot and back out; pinching zooms in or out.
+ */
+function ZoomableSlide({
+  image,
+  position,
+  count,
+  near,
+  current,
+  zoom,
+  onZoom,
+}: {
+  image: ProductImage;
+  position: number;
+  count: number;
+  near: boolean;
+  current: boolean;
+  zoom: Zoom;
+  onZoom: (zoom: Zoom) => void;
+}) {
+  const slide = useRef<HTMLLIElement>(null);
+  const pointers = useRef(new Map<number, Point>());
+  const gesture = useRef<Gesture | null>(null);
+  const lastTap = useRef<{ at: number; point: Point } | null>(null);
+  const zoomed = current && zoom.scale > 1;
+
+  const pointOf = (e: React.PointerEvent): Point => {
+    const box = slide.current!.getBoundingClientRect();
+    return { x: e.clientX - box.left, y: e.clientY - box.top };
+  };
+  const show = (next: Zoom) => onZoom(settle(next, { w: slide.current!.clientWidth, h: slide.current!.clientHeight }, image));
+  const toggleAt = (point: Point) => show(zoom.scale > 1 ? NO_ZOOM : zoomAt(NO_ZOOM, TAP_ZOOM, point, true));
+
+  /** A new drag or pinch from the fingers now down, starting at the current zoom. */
+  const restart = (moved: boolean) => {
+    const [a, b] = [...pointers.current.values()];
+    gesture.current = b
+      ? { kind: "pinch", startDistance: Math.max(1, distance(a, b)), startMiddle: middle(a, b), from: zoom, moved: true }
+      : a
+        ? { kind: "drag", start: a, from: zoom, moved }
+        : null;
+  };
+
+  return (
+    <li
+      ref={slide}
+      aria-roledescription="slide"
+      aria-label={`${position + 1} of ${count}`}
+      onPointerDown={(e) => {
+        if (!current || (e.pointerType === "mouse" && e.button !== 0)) return;
+        pointers.current.set(e.pointerId, pointOf(e));
+        // Not zoomed, one finger is left to the browser: it may be a swipe to the next photo.
+        if (zoomed || pointers.current.size > 1 || e.pointerType === "mouse") e.currentTarget.setPointerCapture(e.pointerId);
+        restart(false);
+      }}
+      onPointerMove={(e) => {
+        if (!pointers.current.has(e.pointerId)) return;
+        const point = pointOf(e);
+        pointers.current.set(e.pointerId, point);
+        const g = gesture.current;
+        if (g?.kind === "pinch") {
+          const [a, b] = [...pointers.current.values()];
+          if (!b) return;
+          const scale = Math.min(MAX_ZOOM, Math.max(1, (g.from.scale * distance(a, b)) / g.startDistance));
+          // The spot that was under the fingers stays under them.
+          const spot = { x: (g.startMiddle.x - g.from.x) / g.from.scale, y: (g.startMiddle.y - g.from.y) / g.from.scale };
+          const now = middle(a, b);
+          show({ scale, x: now.x - spot.x * scale, y: now.y - spot.y * scale, animate: false });
+        } else if (g) {
+          const dx = point.x - g.start.x;
+          const dy = point.y - g.start.y;
+          if (Math.hypot(dx, dy) > 6) g.moved = true;
+          if (g.from.scale > 1) show({ ...g.from, x: g.from.x + dx, y: g.from.y + dy, animate: false });
+        }
+      }}
+      onPointerUp={(e) => {
+        if (!pointers.current.delete(e.pointerId)) return;
+        const g = gesture.current;
+        if (pointers.current.size > 0) return restart(true); // one finger of a pinch lifted: carry on dragging
+        gesture.current = null;
+        if (!g || g.moved) return;
+        const point = pointOf(e);
+        if (e.pointerType === "mouse") return toggleAt(point);
+        const last = lastTap.current;
+        if (last && e.timeStamp - last.at < 350 && distance(last.point, point) < 40) {
+          lastTap.current = null;
+          toggleAt(point);
+        } else {
+          lastTap.current = { at: e.timeStamp, point };
+        }
+      }}
+      onPointerCancel={(e) => {
+        // The browser took over (a swipe to the next photo).
+        pointers.current.delete(e.pointerId);
+        gesture.current = null;
+        lastTap.current = null;
+      }}
+      className={`relative h-full w-full shrink-0 select-none overflow-hidden snap-center snap-always ${
+        current ? (zoomed ? "cursor-zoom-out" : "cursor-zoom-in") : ""
+      }`}
+      style={{ touchAction: zoomed ? "none" : "pan-x" }}
+    >
+      <div
+        className={`absolute inset-0 origin-top-left ${
+          zoom.animate ? "transition-transform duration-200 ease-out motion-reduce:transition-none" : ""
+        }`}
+        style={zoomed ? { transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` } : undefined}
+      >
+        {/* Zoomed in, the browser picks a larger copy (up to the stored 2,000 px). */}
+        <Photo image={image} first={false} near={near} sizes={zoomed ? "300vw" : "100vw"} contain />
+      </div>
+    </li>
+  );
+}
+
+/** The photos full screen: swipe, arrows, arrow keys, thumbnails, zoom; Esc or × closes. */
 function PhotoViewer({
   images,
   name,
@@ -308,8 +474,22 @@ function PhotoViewer({
   const dialog = useRef<HTMLDialogElement>(null);
   const track = useRef<HTMLUListElement>(null);
   const index = useShownIndex(track, images.length, start);
+  // The zoom belongs to one photo; any other photo is shown whole.
+  const [zoomState, setZoomState] = useState({ at: start, zoom: NO_ZOOM });
+  const zoom = zoomState.at === index ? zoomState.zoom : NO_ZOOM;
+  const zoomed = zoom.scale > 1;
+  const setZoom = (next: Zoom) => setZoomState({ at: index, zoom: next });
   const many = images.length > 1;
-  const go = (i: number) => scrollToPhoto(track.current, i);
+  const go = (i: number) => {
+    setZoom(NO_ZOOM);
+    scrollToPhoto(track.current, i);
+  };
+  const zoomButton = () => {
+    const el = track.current;
+    if (!el) return;
+    const box = { w: el.clientWidth, h: el.clientHeight };
+    setZoom(zoomed ? NO_ZOOM : settle(zoomAt(NO_ZOOM, TAP_ZOOM, { x: box.w / 2, y: box.h / 2 }, true), box, images[index]));
+  };
 
   // Open on the photo that was tapped, before the first paint.
   useLayoutEffect(() => {
@@ -333,30 +513,46 @@ function PhotoViewer({
       className="surface-dark m-0 h-dvh max-h-none w-full max-w-none bg-ink p-0 text-white backdrop:bg-ink"
     >
       <div className="flex h-full flex-col">
-        <div className="flex items-center justify-between gap-4 px-4 py-2">
-          <p className="text-sm font-semibold tabular-nums" aria-live="polite">
+        <div className="flex items-center gap-3 px-4 py-2">
+          <p className="w-12 shrink-0 text-sm font-semibold tabular-nums" aria-live="polite">
             {many ? `${index + 1} / ${images.length}` : null}
           </p>
+          <p className="min-w-0 flex-1 truncate text-center text-xs text-white/70">
+            <span className="pointer-fine:hidden">{zoomed ? "Drag to look around" : "Double-tap or pinch to zoom"}</span>
+            <span className="hidden pointer-fine:inline">{zoomed ? "Drag to look around · click to zoom out" : "Click the photo to zoom"}</span>
+          </p>
+          <button
+            type="button"
+            onClick={zoomButton}
+            aria-label={zoomed ? "Zoom out" : "Zoom in"}
+            aria-pressed={zoomed}
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-white/10"
+          >
+            {zoomed ? <ZoomOutIcon width={24} height={24} strokeWidth={2} /> : <ZoomInIcon width={24} height={24} strokeWidth={2} />}
+          </button>
           <button
             type="button"
             onClick={() => dialog.current?.close()}
             aria-label="Close"
-            className="inline-flex size-11 items-center justify-center rounded-full hover:bg-white/10"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-white/10"
           >
             <CloseIcon width={24} height={24} strokeWidth={2} />
           </button>
         </div>
         <div className="relative min-h-0 flex-1">
-          <ul ref={track} className={`${ROW} h-full`}>
+          {/* Zoomed in, the row stays put so a drag moves the photo, not to the next one. */}
+          <ul ref={track} className={`${ROW_BASE} ${zoomed ? "overflow-x-hidden" : "overflow-x-auto"} h-full`}>
             {images.map((image, i) => (
-              <li
+              <ZoomableSlide
                 key={image.src}
-                aria-roledescription="slide"
-                aria-label={`${i + 1} of ${images.length}`}
-                className="relative h-full w-full shrink-0 snap-center snap-always"
-              >
-                <Photo image={image} first={false} near={Math.abs(i - index) <= 1} sizes="100vw" contain />
-              </li>
+                image={image}
+                position={i}
+                count={images.length}
+                near={Math.abs(i - index) <= 1}
+                current={i === index}
+                zoom={i === index ? zoom : NO_ZOOM}
+                onZoom={setZoom}
+              />
             ))}
           </ul>
           {many ? (
