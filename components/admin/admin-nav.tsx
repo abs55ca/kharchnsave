@@ -10,6 +10,7 @@ const LINKS = [
   { key: "sales", href: "/admin/sales", label: "Sales" },
   { key: "orders", href: "/admin/orders", label: "Orders" },
   { key: "agents", href: "/admin/agents", label: "Agents" },
+  { key: "affiliates", href: "/admin/affiliates", label: "Affiliates" },
   { key: "settings", href: "/admin/settings", label: "Settings" },
 ] as const;
 

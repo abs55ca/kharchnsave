@@ -217,6 +217,7 @@ Notes:
 | `supabase/migrations/20261123120000_promotion_planner.sql` | Promotion planner (admin only): a discount percentage per product and the regular price it implies from the selling price, stored apart from prices and history; never shown to shoppers (see [Promotion planner](#promotion-planner)) |
 | `supabase/migrations/20261124120000_size_sales.sql` | Sales by size (Pricing page): discount rules by EU size per pricing group, previewed per product, applied and ended as one size sale; the price guard and repricing treat its products like campaign products (see [Sales by size](#sales-by-size)) |
 | `supabase/migrations/20261212120000_premium_conditions_and_unisex.sql` | Two higher pre-loved grades, Premium+ (stored `premium-plus`) and Premium, and the department `unisex` (one product listed under both Men and Women). Widening only: no row or function changes. Needed by the bulk shoe uploader ([`scripts/import-shoes/README.md`](scripts/import-shoes/README.md)); tested in `db-tests/shoe-import.test.ts` |
+| `supabase/migrations/20261216120000_affiliate_links.sql` | Affiliate catalogue links: one secret link per affiliate (name, discount 0-90%, on/off, a new address on request); admin functions and `affiliate_link(token)`, the only anonymous function besides guest checkout. Tested in `db-tests/affiliate-links.test.ts` |
 | `db-tests/size-sales.test.ts` | Tests for that migration: rules, matching and rounding (agreeing with the form), eligibility and reasons, applying, repeats, stale previews, conflicts with campaigns, manual sales and repricing, ending, checkout prices |
 | `db-tests/promotions.test.ts` | Tests for that migration: access, proposals worked out by the database, stable percentages, and no change to prices, history, quotes or orders |
 | `db-tests/product-deletion.test.ts` | Tests for that migration on real PostgreSQL (permissions, what is deleted and kept, refusals, stale previews, retries, a race with checkout, the guards outside a deletion) |
@@ -1631,6 +1632,30 @@ job), not real pg_cron.
   - TCS booking;
   - the host's client-IP header.
 
+## Affiliate links
+
+A private catalogue for each affiliate, to sell on WhatsApp. Affiliates don't log in: each one
+gets a secret link (`/affiliate/<64 hex characters>`, 244 random bits, never indexed, no referrer
+sent). Affiliates message the shop to buy a pair; nothing here places orders or changes the shop's
+prices or checkout.
+
+| Where | What |
+|---|---|
+| `/admin/affiliates` | **New affiliate link** (name for your list, discount off the shop price, 0-90%); each link with **Copy link**, **Open**, name and discount, **Turn off** / **Turn on**, **New link (stop the old one)** |
+| `/affiliate/<token>` | Every published shoe in stock (sold pairs drop off by themselves), newest first, with All / Men / Women / Kids, every photo (swipe), size and condition, **Shop price** and **Your price** (shop price less the discount, to the nearest rupee), **Send on WhatsApp** and **Copy text** |
+
+- The link is checked on every visit (`public.affiliate_link`), so turning it off or making a new
+  one stops the old address at once; a closed or unknown link shows the not-found page.
+- **Send on WhatsApp** (phones): the share sheet with every photo as a JPEG (WhatsApp treats WebP as
+  stickers) and the text, which is also copied, since some apps drop it with several photos. If
+  preparing the photos takes too long for the phone to count the tap, the button says **Tap to
+  send**. Where sharing photos isn't possible (most computers) the photos are saved and the text
+  copied, to attach in WhatsApp Web.
+- The text: brand and name, `Condition: …`, `Size: EU …` (or the sizes in stock). No price:
+  affiliates set their own.
+- Tests: `lib/affiliates/links.test.ts`, `db-tests/affiliate-links.test.ts`,
+  `e2e/affiliates-local.spec.ts` (local stack).
+
 ## Sales agents
 
 Admins create sales-agent accounts. Each agent has a login, a display name, a username and
@@ -2313,5 +2338,6 @@ Customer accounts, order emails and SMS aren't built either.
 - [ ] Any new admin write policies require `public.is_catalogue_admin()` (membership
       and `aal2`; see [Admin area](#admin-area))
 # store
-#   k h a r c h n s a v e  
+#   k h a r c h n s a v e 
+ 
  

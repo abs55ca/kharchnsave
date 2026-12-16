@@ -145,11 +145,13 @@ from public.order_number_seq;
 -- Permissions
 -- ---------------------------------------------------------------------------
 
-select ord_tests.returns('anon can execute exactly the five guest functions in public',
+-- The five guest checkout functions, plus the affiliate link check
+-- (20261216120000_affiliate_links.sql), which answers only for a valid token.
+select ord_tests.returns('anon can execute exactly the six guest functions in public',
   $q$ select string_agg(p.proname, ', ' order by p.proname) from pg_proc p
       where p.pronamespace = 'public'::regnamespace and p.prorettype <> 'event_trigger'::regtype
         and has_function_privilege('anon', p.oid, 'EXECUTE') $q$,
-  'checkout_register_attempt, checkout_resolve, get_customer_order, place_cod_order, quote_order');
+  'affiliate_link, checkout_register_attempt, checkout_resolve, get_customer_order, place_cod_order, quote_order');
 
 select ord_tests.returns('API roles can''t use the private schema or run anything in it',
   $q$ select coalesce(string_agg(r || ' ' || x, ', '), '') from unnest(array['anon', 'authenticated']) r,
