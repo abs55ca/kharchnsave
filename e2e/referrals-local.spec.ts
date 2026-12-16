@@ -162,8 +162,8 @@ test("an admin creates an agent; the agent sets a password, signs in and sees on
   await expect(agentPage).toHaveURL(/\/agent$/);
   await expect(agentPage.getByRole("heading", { name: `Hi, ${agent.name}` }).filter({ visible: true }).first()).toBeVisible();
   await expect(agentPage.getByText(agent.code, { exact: true }).filter({ visible: true }).first()).toBeVisible();
-  await expect(agentPage.getByText(/Customers get 10% off qualifying products \(not items already on sale\)/).filter({ visible: true }).first()).toBeVisible();
-  await expect(agentPage.getByText("No orders with your code yet.").filter({ visible: true }).first()).toBeVisible();
+  await expect(agentPage.getByText(/Customers get 10% off \(not on items already on sale\) at checkout/).filter({ visible: true }).first()).toBeVisible();
+  await expect(agentPage.getByText("No sales with your code yet. Share it with customers to start earning.").filter({ visible: true }).first()).toBeVisible();
   await expect(agentPage.locator("main")).not.toContainText(otherOrder.order_number);
   expect(created.agent.id).not.toBe(agent.id);
 
@@ -222,23 +222,23 @@ test("a shopper applies a wrong code, removes it, applies the agent's code and p
   expect(snapshot).toEqual({ discount_paisa: "15000", commission_paisa: "6750", commission_bp: 500 });
 });
 
-test("delivery, the 30-day hold, courier payment and the admin's payout show up for the agent", async () => {
+test("delivery, the 7-day pending period, courier payment and the admin's payout show up for the agent", async () => {
   await agentPage.goto("/agent");
   await expect(agentPage.getByText(firstOrder.order_number).filter({ visible: true }).first()).toBeVisible();
-  await expect(agentPage.getByText("Estimated: not delivered yet").filter({ visible: true }).first()).toBeVisible();
+  await expect(agentPage.getByText("Not delivered yet").filter({ visible: true }).first()).toBeVisible();
 
   for (const step of ["confirm", "dispatch", "deliver"]) await orderStep(firstOrder.id, step);
   await agentPage.reload();
-  await expect(agentPage.getByText(/Held for 30 days after delivery until/).filter({ visible: true }).first()).toBeVisible();
-  await expect(agentPage.getByRole("heading", { name: "Next releases" }).filter({ visible: true }).first()).toBeVisible();
+  await expect(agentPage.getByText(/^Earned on .* if not returned$/).filter({ visible: true }).first()).toBeVisible();
+  await expect(agentPage.getByText("you earn Rs. 67.50", { exact: false }).filter({ visible: true }).first()).toBeVisible();
 
   await backdateDelivery(firstOrder.id, 721);
   await agentPage.reload();
-  await expect(agentPage.getByText("Waiting for the courier to pay the shop", { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await expect(agentPage.getByText("Waiting for the courier’s payment", { exact: true }).filter({ visible: true }).first()).toBeVisible();
 
   await orderStep(firstOrder.id, "settle");
   await agentPage.reload();
-  await expect(agentPage.getByText("Available: will be paid").filter({ visible: true }).first()).toBeVisible();
+  await expect(agentPage.getByText("Ready to be paid", { exact: true }).filter({ visible: true }).first()).toBeVisible();
 
   await adminPage.goto(`/admin/agents/${agent.id}`);
   await expect(adminPage.getByText(`Order ${firstOrder.order_number}`).filter({ visible: true }).first()).toBeVisible();
@@ -258,8 +258,8 @@ test("a return after payout is deducted; a cancelled order earns nothing", async
   await orderStep(cancelled.id, "cancel");
 
   await agentPage.reload();
-  await expect(agentPage.getByText("Returned: no commission").filter({ visible: true }).first()).toBeVisible();
-  await expect(agentPage.getByText("Cancelled: no commission").filter({ visible: true }).first()).toBeVisible();
+  await expect(agentPage.getByText("Returned", { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await expect(agentPage.getByText("Cancelled", { exact: true }).filter({ visible: true }).first()).toBeVisible();
   await expect(agentPage.getByText(/was returned after its commission was paid/).filter({ visible: true }).first()).toBeVisible();
   await expect(agentPage.getByText("applies to your next payout", { exact: false }).filter({ visible: true }).first()).toBeVisible();
   await expect(agentPage.getByText("−Rs. 67.50").filter({ visible: true }).first()).toBeVisible();

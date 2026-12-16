@@ -218,6 +218,7 @@ Notes:
 | `supabase/migrations/20261124120000_size_sales.sql` | Sales by size (Pricing page): discount rules by EU size per pricing group, previewed per product, applied and ended as one size sale; the price guard and repricing treat its products like campaign products (see [Sales by size](#sales-by-size)) |
 | `supabase/migrations/20261212120000_premium_conditions_and_unisex.sql` | Two higher pre-loved grades, Premium+ (stored `premium-plus`) and Premium, and the department `unisex` (one product listed under both Men and Women). Widening only: no row or function changes. Needed by the bulk shoe uploader ([`scripts/import-shoes/README.md`](scripts/import-shoes/README.md)); tested in `db-tests/shoe-import.test.ts` |
 | `supabase/migrations/20261216120000_affiliate_links.sql` | Affiliate catalogue links: one secret link per affiliate (name, discount 0-90%, on/off, a new address on request); admin functions and `affiliate_link(token)`, the only anonymous function besides guest checkout. Tested in `db-tests/affiliate-links.test.ts` |
+| `supabase/migrations/20261216130000_agent_sales_products.sql` | Sales agents: commission is held 7 days after delivery instead of 30 (new orders; placed orders keep their saved hold), and `agent_referrals` also returns each order's products (brand, name, size, price, discount and commission per line, returned or not). Tested in `db-tests/referrals.test.ts` |
 | `db-tests/size-sales.test.ts` | Tests for that migration: rules, matching and rounding (agreeing with the form), eligibility and reasons, applying, repeats, stale previews, conflicts with campaigns, manual sales and repricing, ending, checkout prices |
 | `db-tests/promotions.test.ts` | Tests for that migration: access, proposals worked out by the database, stable percentages, and no change to prices, history, quotes or orders |
 | `db-tests/product-deletion.test.ts` | Tests for that migration on real PostgreSQL (permissions, what is deleted and kept, refusals, stale previews, retries, a race with checkout, the guards outside a deletion) |
@@ -1668,7 +1669,7 @@ it. Public sign-up stays disabled; agents only exist because an admin created th
 | `/admin/agents` | List (current terms, earnings by state), and **Add an agent** |
 | `/admin/agents/<id>` | Earnings, **Record a payout**, **Manual adjustment**, referred orders with the terms saved on each, payouts and adjustments, current terms, code on/off, suspend/restore, password links, profile, change log |
 | `/admin/orders/<id>` | The order's referral: code, agent, the terms used, per-line discount and commission, status |
-| `/agent` | The agent's dashboard (phones first): code with **Copy**, discount and rate, earnings by state, release dates, referred orders and payouts (paginated). No customer details |
+| `/agent` | The agent's dashboard (phones first, kept simple): code with **Copy**, discount and rate; three totals (**Pending**, **Ready to be paid**, **Paid to you**); **Your sales**, each with its status (Pending, Earned, Paid, Returned, Cancelled), its commission and the products sold (brand, name, size, price after the discount, commission per product, returned lines struck through); payments to them. No customer details |
 | `/agent/login`, `/agent/forgot-password`, `/agent/set-password`, `/agent/auth/confirm` | Sign-in, reset email, choosing a password, one-time links |
 | Checkout | **Referral code (optional)** with Apply/Remove, a discount line, per-line "qualifies / sale item" notes |
 
@@ -1721,7 +1722,7 @@ repeated event, a status retry or a re-run can't move one twice.
 | State | When |
 |---|---|
 | Awaiting delivery (estimate) | Placed, confirmed, dispatched, or a failed delivery being retried |
-| Held | Delivered, less than 30 × 24 hours since the **recorded** delivery time. The delivery time can't change once recorded (trigger), so a replay can't restart or shorten the hold |
+| Held | Delivered, less than 7 × 24 hours (168) since the **recorded** delivery time (orders placed before `20261216130000_agent_sales_products.sql` keep the 30 days they were placed with). The delivery time can't change once recorded (trigger), so a replay can't restart or shorten the hold |
 | Waiting for courier payment | Hold over, but payment isn't `settled` yet (`pending` or `collected`) |
 | Available | Hold over **and** payment settled: can be paid out |
 | Paid | Included in a payout |
@@ -1730,10 +1731,10 @@ repeated event, a status retry or a re-run can't move one twice.
 | Cancelled | Order cancelled: no commission |
 | Reversed | Order returned: the returned lines' commission is reversed, line by line |
 
-The hold ends exactly 720 hours after delivery, on the database's clock. Release times are
+The hold ends exactly 168 hours after delivery, on the database's clock. Release times are
 shown in Pakistan time (no daylight saving). The hold length is saved on each order.
 
-**What blocks availability:** the 30-day hold, any payment status other than `settled`, and an
+**What blocks availability:** the 7-day hold, any payment status other than `settled`, and an
 admin's commission hold. The order model has no "return requested" state. A return is recorded when the parcel is back
 (`delivered` → `returned`), which reverses the commission at once. Returns are whole-parcel
 today, but reversals are worked out per line from the return lines, so partial returns can be
@@ -1747,7 +1748,7 @@ order's commission while a return is being arranged, and release it later.
 - Both need a reason. Every hold and release is kept with who made it and when.
 - A hold changes nothing about the order, its payment or its saved terms.
 - Payouts refuse held commissions, enforced in the database.
-- Releasing removes only that block, so the 30-day hold and settled payment still apply.
+- Releasing removes only that block, so the 7-day hold and settled payment still apply.
 - A hold and a payout of the same order can't both succeed: both lock the order row, so
   whichever comes second is refused.
 - Each hold or release names the latest hold event the page showed
@@ -1937,7 +1938,7 @@ database problems with a new forward migration.
 **Decisions for the owner:**
 - Can an agent use their own code? It's allowed today.
 - Should codes have expiry dates or usage caps? There are none.
-- Should the hold length be a setting? It's fixed at 30 days.
+- Should the hold length be a setting? It's fixed at 7 days.
 - Should payouts use a method other than manual recording?
 
 ## Score pricing and sales

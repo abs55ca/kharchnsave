@@ -599,7 +599,7 @@ describe("3. checkout with a referral code", () => {
     const o = await placeOrder([line(p)], ` ${a.code.toLowerCase()} `);
     const { rows: [r] } = await db.query("select * from public.order_referrals where order_id = $1", [o.id]);
     expect(r).toMatchObject({ agent_id: a.id, code: a.code, discount_bp: 1000, commission_bp: 500, eligible_subtotal_paisa: "500000",
-      discount_paisa: "50000", commission_basis_paisa: "450000", commission_paisa: "22500", hold_hours: 720 });
+      discount_paisa: "50000", commission_basis_paisa: "450000", commission_paisa: "22500", hold_hours: 168 });
     const { rows: [order] } = await db.query("select subtotal_paisa, discount_paisa, delivery_paisa, total_paisa from public.orders where id = $1", [o.id]);
     expect(order).toEqual({ subtotal_paisa: "500000", discount_paisa: "50000", delivery_paisa: "30000", total_paisa: "480000" });
   });
@@ -835,7 +835,7 @@ describe("4. commission lifecycle", () => {
     expect(await stateOf(agent.id, o.number)).toMatchObject({ state: "cancelled", earned_paisa: "0" });
   });
 
-  it("held for exactly 720 hours from the recorded delivery time, then available only once payment is settled", async () => {
+  it("held for exactly 168 hours (7 days) from the recorded delivery time, then available only once payment is settled", async () => {
     const agent = await activeAgent();
     const p = await product(300000);
     const o = await placeOrder([line(p)], agent.code);
@@ -848,7 +848,7 @@ describe("4. commission lifecycle", () => {
       try {
         await c.query("begin");
         await c.query("set local session_replication_role = replica");
-        await c.query(`update public.orders set delivered_at = now() - interval '720 hours' + interval '${offset}' where id = $1`, [o.id]);
+        await c.query(`update public.orders set delivered_at = now() - interval '168 hours' + interval '${offset}' where id = $1`, [o.id]);
         const { rows } = await c.query("select state, release_at = now() as at_release from private.commission_rows($1) where order_id = $2", [agent.id, o.id]);
         await c.query("rollback");
         return rows[0];
@@ -1214,7 +1214,12 @@ describe("6. the agent's dashboard", () => {
     expect(page0.data!.rows).toHaveLength(3);
     expect(page1.data!.rows).toHaveLength(1);
     expect(Object.keys(page0.data!.rows[0]).sort()).toEqual(["commission_bp", "commission_paisa", "delivered_at", "discount_paisa", "earned_paisa",
-      "eligible_subtotal_paisa", "order_number", "placed_at", "release_at", "reversed_paisa", "state"]);
+      "eligible_subtotal_paisa", "order_number", "placed_at", "products", "release_at", "reversed_paisa", "state"]);
+    // Each order's products: what was sold and the commission on it, still nothing about the customer.
+    const sold = page0.data!.rows.find((r) => r.order_number === held.number)!.products as Record<string, unknown>[];
+    const code = p.sku.replace(/-40$/, "");
+    expect(sold).toEqual([{ brand: "Testbrand", name: `Referral ${code}`, item_code: code, size_eu: 40, quantity: 1,
+      line_total_paisa: 300000, discount_paisa: 30000, commission_paisa: 13500, eligible: true, returned: false }]);
     expect(JSON.stringify([dash.data, page0.data, page1.data])).not.toMatch(/Referral Customer|Test Town|\+92|phone|address/);
     expect((await once(me, "select public.agent_referrals(0, 1000) as r")).error).toMatchObject({ code: "PT400" });
   });

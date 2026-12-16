@@ -151,7 +151,7 @@ export const getOrderReferral = (supabase: AdminSessionClient, orderId: string) 
 
 export const STATE_LABELS: Record<CommissionState, string> = {
   awaiting_delivery: "Awaiting delivery (estimate)",
-  held: "Held (30-day hold)",
+  held: "Held after delivery",
   awaiting_payment: "Waiting for courier payment",
   available: "Available",
   paid: "Paid",

@@ -36,6 +36,21 @@ export type AgentReferral = {
   earned_paisa: number;
   reversed_paisa: number;
   state: CommissionState;
+  /** What was sold (supabase/migrations/20261216130000_agent_sales_products.sql). */
+  products: AgentSoldProduct[];
+};
+
+export type AgentSoldProduct = {
+  brand: string;
+  name: string;
+  item_code: string;
+  size_eu: number;
+  quantity: number;
+  line_total_paisa: number;
+  discount_paisa: number;
+  commission_paisa: number;
+  eligible: boolean;
+  returned: boolean;
 };
 
 export type AgentPayouts = {
@@ -58,15 +73,33 @@ export const getReferrals = (supabase: SessionClient, page: number) =>
 export const getPayouts = (supabase: SessionClient, page: number) =>
   read<AgentPayouts>(supabase, "agent_payouts", { p_page: page, p_page_size: AGENT_PAGE_SIZE });
 
-/** What each state means, in the agent's terms. */
-export const AGENT_STATE_LABELS: Record<CommissionState, string> = {
-  awaiting_delivery: "Estimated: not delivered yet",
-  held: "Held for 30 days after delivery",
-  awaiting_payment: "Waiting for the courier to pay the shop",
-  available: "Available: will be paid",
-  paid: "Paid",
-  cancelled: "Cancelled: no commission",
-  reversed: "Returned: no commission",
-  no_commission: "No commission on this order",
-  on_hold: "On hold: the shop is checking a return",
-};
+/**
+ * Each state in the agent's terms, grouped the simple way the dashboard shows
+ * them: pending (not delivered, the 7 days after delivery, the courier's
+ * payment, a return being checked), earned (ready to be paid), paid, or no
+ * commission (cancelled, returned).
+ */
+export type AgentStatus = { group: "pending" | "earned" | "paid" | "none"; label: string; detail: string | null };
+
+export function agentStatus(state: CommissionState): AgentStatus {
+  switch (state) {
+    case "awaiting_delivery":
+      return { group: "pending", label: "Pending", detail: "Not delivered yet" };
+    case "held":
+      return { group: "pending", label: "Pending", detail: "Delivered: 7 days for returns" };
+    case "awaiting_payment":
+      return { group: "pending", label: "Pending", detail: "Waiting for the courier’s payment" };
+    case "on_hold":
+      return { group: "pending", label: "Pending", detail: "The shop is checking a return" };
+    case "available":
+      return { group: "earned", label: "Earned", detail: "Ready to be paid" };
+    case "paid":
+      return { group: "paid", label: "Paid", detail: null };
+    case "reversed":
+      return { group: "none", label: "Returned", detail: "No commission" };
+    case "cancelled":
+      return { group: "none", label: "Cancelled", detail: "No commission" };
+    case "no_commission":
+      return { group: "none", label: "No commission", detail: null };
+  }
+}

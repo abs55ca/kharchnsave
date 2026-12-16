@@ -133,7 +133,7 @@ function AgentDetailView({
         <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-3 lg:grid-cols-7">
           {[
             ["Estimated (not delivered)", t.awaiting_delivery_paisa],
-            ["Held (30 days)", t.held_paisa],
+            ["Held (after delivery)", t.held_paisa],
             ["Waiting for courier payment", t.awaiting_payment_paisa],
             ["On hold (admin)", t.on_hold_paisa],
             ["Available", t.available_paisa],
