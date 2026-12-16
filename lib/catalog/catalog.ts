@@ -8,7 +8,7 @@ import {
   STATUS_LABELS,
   STYLE_LABELS,
 } from "./labels";
-import { isInStock, slugify } from "./product-utils";
+import { slugify } from "./product-utils";
 import { PRICE_RANGES, type CatalogQuery } from "./query";
 import { fetchPublishedProducts } from "./supabase-catalog";
 import type { Product } from "./types";
@@ -151,10 +151,8 @@ function matches(product: Product, query: CatalogQuery, except?: FacetKey) {
 }
 
 export function sortProducts(products: Product[], sort: CatalogQuery["sort"]) {
+  // Sold-out listings keep their place in the order (they show a Sold out tag).
   return [...products].sort((a, b) => {
-    // Sold-out listings stay visible but sink to the end.
-    const stock = Number(isInStock(b)) - Number(isInStock(a));
-    if (stock !== 0) return stock;
     if (sort === "price-asc" && a.price !== b.price) return a.price - b.price;
     if (sort === "price-desc" && a.price !== b.price) return b.price - a.price;
     if (sort === "condition" && a.condition !== b.condition) return CONDITION_RANK[a.condition] - CONDITION_RANK[b.condition];

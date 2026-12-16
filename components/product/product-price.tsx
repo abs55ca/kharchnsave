@@ -14,12 +14,15 @@ export function ProductPrice({
   product,
   size,
   className = "",
+  sold = false,
 }: {
   product: Pick<Product, "price" | "regularPrice">;
   size: "card" | "page";
   className?: string;
+  /** Card of a sold pair: everything in grey, the sale tag included. */
+  sold?: boolean;
 }) {
-  const main = size === "page" ? "text-2xl font-bold" : "text-[15px] font-semibold text-ink";
+  const main = size === "page" ? "text-2xl font-bold" : `text-[15px] font-semibold ${sold ? "text-muted line-through decoration-2" : "text-ink"}`;
   if (!isOnSale(product)) return <p className={`${main} ${className}`}>{formatPrice(product.price)}</p>;
   const saved = savings(product);
   if (size === "card") {
@@ -32,7 +35,11 @@ export function ProductPrice({
             {formatPrice(product.price)}
           </span>
           {/* Bright red with white text (4.8:1 contrast) so the saving catches the eye. */}
-          <span className="rounded-full bg-[#dc2626] px-2 py-0.5 text-[11px] font-bold tracking-wide text-white shadow-sm">
+          <span
+            className={`rounded-full px-2 py-0.5 text-[11px] font-bold tracking-wide ${
+              sold ? "bg-line text-muted" : "bg-[#dc2626] text-white shadow-sm"
+            }`}
+          >
             {saleBadgeText(product.regularPrice!, product.price)}
           </span>
         </p>

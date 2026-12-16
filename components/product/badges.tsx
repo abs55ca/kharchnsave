@@ -67,12 +67,11 @@ export function SaleBadge({ text, className = "" }: { text: string; className?: 
   );
 }
 
-export function SoldOutBadge({ className = "" }: { className?: string }) {
+/** A full-width "SOLD" band along the bottom of a sold pair's photo, clear of the shoe. */
+export function SoldStamp() {
   return (
-    <span
-      className={`inline-flex items-center rounded-sm bg-danger px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-white ${className}`}
-    >
-      Sold out
+    <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-danger py-1.5 text-center text-sm font-extrabold uppercase tracking-[0.3em] text-white sm:text-base">
+      Sold
     </span>
   );
 }

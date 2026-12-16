@@ -5,7 +5,7 @@ import { showsLightUpBadge } from "@/lib/catalog/light-up";
 import { isInStock, productHref, sizeLabel } from "@/lib/catalog/product-utils";
 import type { Product } from "@/lib/catalog/types";
 import { kidsAgeLabel } from "@/lib/sizes";
-import { LightUpBadge, SoldOutBadge, StatusBadge } from "./badges";
+import { LightUpBadge, SoldStamp, StatusBadge } from "./badges";
 import { ProductPrice } from "./product-price";
 
 export const PRODUCT_GRID_SIZES =
@@ -31,16 +31,16 @@ export function ProductCard({ product, eager = false }: { product: Product; eage
           sizes={PRODUCT_GRID_SIZES}
           {...(eager ? { loading: "eager" as const, fetchPriority: "high" as const } : {})}
           className={`object-cover transition-transform duration-300 motion-safe:group-hover:scale-[1.03] ${
-            inStock ? "" : "opacity-60 grayscale-[35%]"
+            inStock ? "" : "opacity-80"
           }`}
           style={image.focus ? { objectPosition: image.focus } : undefined}
         />
+        {!inStock ? <SoldStamp /> : null}
         <div className="absolute left-2 top-2 flex flex-wrap gap-1">
           {/* The sale tag sits by the price. */}
           <StatusBadge status={product.status} />
 
           {showsLightUpBadge(product.lightUp) ? <LightUpBadge /> : null}
-          {!inStock ? <SoldOutBadge /> : null}
         </div>
       </div>
       <div className="mt-2.5 flex flex-1 flex-col gap-0.5">
@@ -52,7 +52,10 @@ export function ProductCard({ product, eager = false }: { product: Product; eage
         ) : null}
         {/* One line, cut with "…" when too long (the full name shows on hover and to screen readers),
             so sizes and prices line up across a row. */}
-        <h3 className="truncate font-sans text-sm font-medium leading-snug" title={product.name}>
+        <h3
+          className={`truncate font-sans text-sm font-medium leading-snug ${inStock ? "" : "text-muted"}`}
+          title={product.name}
+        >
           <Link
             href={productHref(product)}
             className="after:absolute after:inset-0 after:rounded-md hover:underline focus-visible:outline-none"
@@ -62,7 +65,7 @@ export function ProductCard({ product, eager = false }: { product: Product; eage
         </h3>
         {/* New shoes have the tag on the photo; pre-loved shoes also show their condition here. */}
         <p className="text-xs text-muted">
-          Size: <span className="font-medium text-ink">{sizeLabel(product)}</span>
+          Size: <span className={`font-medium ${inStock ? "text-ink" : ""}`}>{sizeLabel(product)}</span>
           {kidsAge ? (
             <>
               <span aria-hidden="true"> · </span>
@@ -76,7 +79,8 @@ export function ProductCard({ product, eager = false }: { product: Product; eage
             </>
           )}
         </p>
-        <ProductPrice product={product} size="card" className="mt-1.5" />
+        {/* A sold pair's text is all in grey, so it reads as sold at a glance. */}
+        <ProductPrice product={product} size="card" className="mt-1.5" sold={!inStock} />
       </div>
     </article>
   );
