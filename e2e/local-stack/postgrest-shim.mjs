@@ -56,7 +56,7 @@ const CATALOGUE = `
   select coalesce(json_agg(row_to_json(x) order by x.listed_at desc), '[]'::json) as body from (
     select p.id, p.item_code, p.slug, p.name, p.brand, p.department, p.styles, p.item_status, p.condition,
       p.condition_notes, p.colour, p.description, p.price_paisa, p.sale_price_paisa, p.reference_price_paisa,
-      p.referral_excluded, p.listed_at,
+      p.referral_excluded, p.listed_at, p.light_up, p.light_up_condition, p.light_up_activation,
       coalesce((select json_agg(json_build_object('sku', v.sku, 'size_eu', v.size_eu, 'stock', v.stock))
                 from public.product_variants v where v.product_id = p.id), '[]'::json) as product_variants,
       coalesce((select json_agg(json_build_object('src', i.src, 'storage_path', i.storage_path, 'alt', i.alt,

@@ -189,7 +189,8 @@ test("rules are validated, previewed per product, applied to matching sizes only
   await loadsUntil(shop, `/products/${shoe("EU30").slug}`, "Rs. 2,096.50");
   await expect(vis(shop.getByText("Was Rs. 2,995"))).toBeVisible();
   await expect(vis(shop.getByText("Save Rs. 898.50 (30%)"))).toBeVisible();
-  await shop.goto("/shop?category=kids");
+  // The whole kids' list (the shop shows 24 at a time; other specs add kids' pairs too).
+  await shop.goto("/shop?category=kids&show=960");
   const card = vis(shop.locator("a, article, li").filter({ hasText: "Size Sneakers EU36" }).filter({ hasText: "Rs. 2,596.75" }));
   await expect(card).toBeVisible();
   await expect(card).toContainText("Was Rs. 3,995");

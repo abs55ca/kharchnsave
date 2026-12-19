@@ -15,7 +15,7 @@ export default function ConditionGuidePage() {
     <div className="container-page py-6 md:py-8">
       <PageHeader
         title="Condition Guide"
-        intro="Every listing is labelled New or Pre-loved and given a condition grade, so you know what to expect before you buy."
+        intro="Every listing is labelled New or Pre-loved and has one condition grade, from Premium+ (our highest pre-loved grade) to Good, so you know what to expect before you buy."
       />
 
       <section aria-labelledby="labels-heading" className="max-w-3xl">
@@ -29,7 +29,7 @@ export default function ConditionGuidePage() {
             </dt>
             <dd className="mt-2 text-sm text-ink/85">
               Worn before. Each pre-loved pair is a one-off listing in a single size, with
-              its own condition grade and wear notes.
+              its own condition grade and photos of that exact pair.
             </dd>
           </div>
           <div className="rounded-lg border border-line p-4">
@@ -75,10 +75,16 @@ export default function ConditionGuidePage() {
             </tbody>
           </table>
         </div>
+        <p className="mt-4 text-sm text-ink/85">
+          Each product page shows the pair&apos;s grade next to its size, with any notes we&apos;ve written about that
+          pair&apos;s wear. The photos always show the actual pair, so look through them all.
+        </p>
         <p className="mt-4 text-sm text-muted">
-          Pre-loved listings also include notes on specific wear, such as creasing, marks
-          or sole wear, alongside the photos. If anything is unclear, check the notes on
-          the product page before adding a pair to your cart.
+          Something unclear about a pair?{" "}
+          <Link href="/contact" className="link-underline">
+            Ask us
+          </Link>{" "}
+          before you order.
         </p>
       </section>
     </div>

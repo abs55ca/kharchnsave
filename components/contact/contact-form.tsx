@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { SupportChannels } from "@/components/contact/support-channels";
+import type { SupportChannel } from "@/lib/contact/support";
 import { useEffect, useId, useState, useTransition } from "react";
 import { sendContactMessage, type ContactResult } from "@/app/contact/actions";
 import { TurnstileWidget } from "@/components/checkout/turnstile-widget";
@@ -19,7 +21,18 @@ const FAILURES: Record<Exclude<ContactResult["status"], "sent" | "invalid">, str
   error: "Something went wrong and your message wasn't sent. Please try again.",
 };
 
-export function ContactForm({ siteKey, topic, order }: { siteKey: string; topic: ContactTopic | null; order: string }) {
+export function ContactForm({
+  siteKey,
+  topic,
+  order,
+  support = [],
+}: {
+  siteKey: string;
+  topic: ContactTopic | null;
+  order: string;
+  /** Public channels to offer if a message can't be sent. */
+  support?: SupportChannel[];
+}) {
   const id = useId();
   // A fresh key per message: it binds the security check to this form and stops a retry sending twice.
   const [key, setKey] = useState(() => (typeof window === "undefined" ? "" : newCheckoutKey()));
@@ -186,6 +199,12 @@ export function ContactForm({ siteKey, topic, order }: { siteKey: string; topic:
       )}
 
       {failure ? <p role="alert" className={ERROR}>{failure}</p> : null}
+      {failure && support.length > 0 ? (
+        <div className="text-sm">
+          <p className="text-ink/85">Or reach us directly:</p>
+          <SupportChannels channels={support} className="mt-2" />
+        </div>
+      ) : null}
 
       <button type="submit" disabled={pending || !token} className="btn btn-lime h-12 w-full text-[15px] sm:w-auto sm:px-10">
         {pending ? "Sending…" : "Send message"}

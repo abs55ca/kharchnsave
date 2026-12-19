@@ -7,9 +7,10 @@ import type { Product } from "@/lib/catalog/types";
 import { kidsAgeLabel } from "@/lib/sizes";
 import { LightUpBadge, SoldStamp, StatusBadge } from "./badges";
 import { ProductPrice } from "./product-price";
+import { sharpPhone } from "@/lib/image-sizes";
 
-export const PRODUCT_GRID_SIZES =
-  "(min-width: 1280px) 290px, (min-width: 1024px) 30vw, (min-width: 768px) 33vw, 50vw";
+// Phones: two columns, each half the screen less the page padding and the gap (22px).
+export const PRODUCT_GRID_SIZES = `(min-width: 1280px) 290px, (min-width: 1024px) 30vw, (min-width: 768px) 33vw, ${sharpPhone("50vw - 22px")}, calc(50vw - 22px)`;
 
 /**
  * `eager`: the card is in the first row the page shows, where the largest

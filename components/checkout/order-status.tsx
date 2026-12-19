@@ -72,8 +72,8 @@ export function OrderStatus() {
         <div className="mt-3 space-y-2 text-sm leading-relaxed text-ink/85">
           {order.status === "awaiting_confirmation" ? (
             <p>
-              Thank you, {order.first_name}. We’ll call or WhatsApp you on the number ending {order.phone_last_digits} to
-              confirm your order before we send it. Your items are held for you until then.
+              Thank you, {order.first_name}. We’ve received your order and will get it ready to send. If we need to reach
+              you, we’ll use the number ending {order.phone_last_digits}.
             </p>
           ) : null}
           {order.status === "dispatched" && order.tracking_number ? (

@@ -28,6 +28,7 @@ import type { SubmitResult } from "@/lib/checkout/submit";
 import type { CustomerOrderView, Quote, QuoteLine } from "@/lib/checkout/types";
 import { formatPrice } from "@/lib/format";
 import { useCart } from "@/components/cart/cart-provider";
+import { readSavedCity, saveCity } from "@/lib/checkout/delivery-view";
 import { CheckoutSkeleton, QuoteSkeleton } from "./checkout-skeleton";
 import { TurnstileWidget } from "./turnstile-widget";
 
@@ -114,6 +115,15 @@ function CheckoutFlow({ siteKey }: { siteKey: string }) {
   if (attempt.state === "draft" && attempt.cart !== digest) setAttempt(attemptForCart(attempt, digest));
 
   useEffect(() => writeAttempt(storage(), attempt), [attempt]);
+
+  // The city typed in the cart's delivery check, carried over (this tab only); typing here replaces it.
+  useEffect(() => {
+    const saved = readSavedCity();
+    if (!saved) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from this device's storage after hydration
+    setFields((f) => (f.city ? f : { ...f, city: saved }));
+    setCity((c) => c || saved);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -313,7 +323,7 @@ function CheckoutFlow({ siteKey }: { siteKey: string }) {
             value={fields.name} onChange={(e) => update("name", e.target.value)} aria-invalid={!!errors.name}
             aria-describedby={errors.name ? "name-error" : undefined} />
         </Field>
-        <Field id="phone" label="Mobile number" hint="We’ll call or WhatsApp this number to confirm your order." error={errors.phone}>
+        <Field id="phone" label="Mobile number" hint="We’ll use this number if we need to reach you about your order or its delivery." error={errors.phone}>
           <input id="phone" type="tel" inputMode="tel" className={`${INPUT} h-11`} autoComplete="tel" maxLength={20}
             placeholder="0300 1234567" value={fields.phone} onChange={(e) => update("phone", e.target.value)}
             aria-invalid={!!errors.phone} aria-describedby={errors.phone ? "phone-error" : "phone-hint"} />
@@ -324,6 +334,7 @@ function CheckoutFlow({ siteKey }: { siteKey: string }) {
             onChange={(e) => {
               update("city", e.target.value);
               setCity(e.target.value);
+              saveCity(e.target.value);
             }}
             aria-invalid={!!errors.city} aria-describedby={errors.city ? "city-error" : undefined} />
         </Field>
@@ -344,8 +355,7 @@ function CheckoutFlow({ siteKey }: { siteKey: string }) {
         <div className="rounded-lg bg-cream p-4 text-sm leading-relaxed">
           <p className="font-semibold">Pay cash on delivery</p>
           <p className="mt-1 text-ink/85">
-            You pay the courier when your order arrives. We confirm every order by phone or WhatsApp before it’s
-            dispatched; your items are held for you until then.
+            You pay the courier in cash when your order arrives. Nothing is paid online.
           </p>
         </div>
 

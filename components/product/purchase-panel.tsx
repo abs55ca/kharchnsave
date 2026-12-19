@@ -3,21 +3,35 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { useCart } from "@/components/cart/cart-provider";
+import { sizeShortcutHref } from "@/lib/catalog/merchandising-links";
 import { isOnSale } from "@/lib/catalog/pricing";
 import { formatPrice } from "@/lib/format";
 import { fullName } from "@/lib/catalog/product-utils";
 import type { Product, ProductVariant } from "@/lib/catalog/types";
-import { sizeConversion } from "@/lib/sizes";
+import { sizeConversion, sizeGuideHref } from "@/lib/sizes";
 
-function stockMessage(variant: ProductVariant | undefined, oneOff: boolean) {
+/** One factual stock line. */
+export function stockMessage(variant: ProductVariant | undefined, oneOff: boolean) {
   if (!variant) return null;
-  if (variant.stock === 0) return { text: "Sold out", tone: "text-danger" };
-  if (oneOff) return { text: "In stock: one pair available", tone: "text-forest" };
+  if (variant.stock === 0) return { text: `Sold out in EU ${variant.size}`, tone: "text-danger" };
+  if (oneOff) return { text: `One pair available in EU ${variant.size}`, tone: "text-forest" };
   if (variant.stock <= 2) return { text: `Only ${variant.stock} left in EU ${variant.size}`, tone: "text-forest" };
   return { text: `In stock in EU ${variant.size}`, tone: "text-forest" };
 }
 
-export function PurchasePanel({ product }: { product: Product }) {
+type Lights = { text: string; warning: boolean; activationLabel: string; activation: string | null };
+
+export function PurchasePanel({
+  product,
+  lights = null,
+  grade = null,
+}: {
+  product: Product;
+  /** Light-up soles as recorded (kids): shown by the size, never inferred. */
+  lights?: Lights | null;
+  /** Pre-loved: the grade and its definition, shown by the button. */
+  grade?: { label: string; summary: string; notes: string[] } | null;
+}) {
   const { lines, add, openCart } = useCart();
   const oneOff = product.status === "preloved";
   const single = product.variants.length === 1 ? product.variants[0] : undefined;
@@ -68,16 +82,32 @@ export function PurchasePanel({ product }: { product: Product }) {
 
   return (
     <div className="space-y-5">
+      {lights ? (
+        <div className={`rounded-md border px-3 py-2.5 text-sm ${lights.warning ? "border-danger/40" : "border-line"}`}>
+          <p className={lights.warning ? "font-semibold text-danger" : "font-medium"}>{lights.text}</p>
+          {lights.activation ? (
+            <p className="mt-0.5 text-ink/85">
+              <span className="text-muted">{lights.activationLabel}: </span>
+              {lights.activation}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {single ? (
         <div>
           <p className="text-sm">
-            <span className="font-semibold">Size:</span> EU {single.size}
+            <span className="font-semibold">Size:</span> <span className="text-base font-bold">EU {single.size}</span>
             {sizeConversion(single.size, product.department) ? (
               <span className="text-muted">
                 {" "}
                 ({sizeConversion(single.size, product.department)}, approx.)
               </span>
-            ) : null}
+            ) : (
+              <span className="text-muted"> (no UK/US conversion listed for this size)</span>
+            )}{" "}
+            <Link href={sizeGuideHref(product.department, single.size)} className="whitespace-nowrap font-medium text-forest link-underline">
+              Size guide
+            </Link>
           </p>
           {oneOff ? (
             <p className="mt-1 text-xs text-muted">
@@ -87,13 +117,16 @@ export function PurchasePanel({ product }: { product: Product }) {
         </div>
       ) : (
         <fieldset aria-describedby={error ? errorId : undefined}>
-          <legend className="mb-2 flex w-full items-baseline justify-between text-sm">
+          <legend className="mb-2 flex w-full items-baseline justify-between gap-3 text-sm">
             <span>
               <span className="font-semibold">Select size (EU)</span>
-              {selected ? (
-                <span className="text-muted"> · {sizeConversion(selected.size, product.department)}</span>
+              {selected && sizeConversion(selected.size, product.department) ? (
+                <span className="text-muted"> · {sizeConversion(selected.size, product.department)} (approx.)</span>
               ) : null}
             </span>
+            <Link href={sizeGuideHref(product.department, selected?.size)} className="shrink-0 font-medium text-forest link-underline">
+              Size guide
+            </Link>
           </legend>
           <div className="flex flex-wrap gap-2">
             {product.variants.map((variant) => {
@@ -128,6 +161,25 @@ export function PurchasePanel({ product }: { product: Product }) {
         </fieldset>
       )}
 
+      {grade ? (
+        <div className="text-sm">
+          <p>
+            <span className="font-semibold">{grade.label}:</span> <span className="text-ink/85">{grade.summary}</span>{" "}
+            <Link href="/condition-guide" className="whitespace-nowrap font-medium text-forest link-underline">
+              Condition guide
+            </Link>
+          </p>
+          {/* Only notes actually written about this pair. */}
+          {grade.notes.length > 0 ? (
+            <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-ink/85">
+              {grade.notes.map((note) => (
+                <li key={note}>{note}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="space-y-2">
         {status ? (
           <p className={`text-sm font-medium ${status.tone}`} aria-live="polite">
@@ -160,16 +212,16 @@ export function PurchasePanel({ product }: { product: Product }) {
             {error}
           </p>
         ) : null}
-        {!oneOff && !soldOut ? (
-          <p className="text-xs text-muted">
-            Unsure of the size?{" "}
-            <Link href="/size-guide#kids-sizes" className="link-underline">
-              See the kids&apos; size guide
+        {product.department === "kids" && (selected ?? single) ? (
+          // No reliable link between sizes of the same style, so offer the size instead of guessing siblings.
+          <p className="text-sm">
+            <Link href={sizeShortcutHref("kids", (selected ?? single)!.size)} className="font-medium text-forest link-underline">
+              More kids&apos; shoes in EU {(selected ?? single)!.size}
             </Link>
           </p>
         ) : null}
       </div>
-      {showBar ? (
+      {showBar && !soldOut ? (
         // Phones: the price and the same button, kept at the bottom of the screen while the main one is out of view.
         <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white/95 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 shadow-[0_-4px_16px_rgb(0_0_0/0.08)] backdrop-blur lg:hidden">
           <div className="mx-auto flex max-w-xl items-center gap-3">

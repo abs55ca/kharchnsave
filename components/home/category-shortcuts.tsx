@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { ChevronRightIcon } from "@/components/icons";
 import { DEPARTMENTS } from "@/lib/catalog/labels";
+import { sharpPhone } from "@/lib/image-sizes";
 
 // Supplied cut-outs (toes pointing left). Each upright/tilted pair is cropped
 // to the same box so the two overlay exactly. `shoe` and `below` are the
@@ -83,7 +84,7 @@ export function CategoryShortcuts() {
                       alt=""
                       fill
                       loading="eager"
-                      sizes="(min-width: 800px) 210px, 27vw"
+                      sizes={`(min-width: 800px) 210px, ${sharpPhone("27vw")}, 27vw`}
                       className={`${imageClass} group-hover:opacity-0 group-focus-visible:opacity-0 motion-safe:group-hover:[rotate:var(--tilt)] motion-safe:group-focus-visible:[rotate:var(--tilt)]`}
                     />
                     <Image
@@ -91,7 +92,7 @@ export function CategoryShortcuts() {
                       alt=""
                       fill
                       loading="eager"
-                      sizes="(min-width: 800px) 210px, 27vw"
+                      sizes={`(min-width: 800px) 210px, ${sharpPhone("27vw")}, 27vw`}
                       className={`${imageClass} opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 motion-safe:[rotate:calc(var(--tilt)*-1)] motion-safe:group-hover:[rotate:0deg] motion-safe:group-focus-visible:[rotate:0deg]`}
                     />
                   </span>

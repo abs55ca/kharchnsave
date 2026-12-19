@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { LongArrowIcon } from "@/components/icons";
 import { getAllProducts } from "@/lib/catalog/catalog";
 import { discountPercent, isOnSale } from "@/lib/catalog/pricing";
+import { sharpPhone } from "@/lib/image-sizes";
 
 /**
  * Supplied campaign banners: kids' sneakers on a mint playground. Wide
@@ -52,7 +53,7 @@ export function Hero() {
 const HERO_ALT =
   "Kids' sneakers on a mint-green playground: a navy pair with a lime lightning bolt, a pink and lilac pair, and a pastel pair with chalk stars";
 const HERO_SIZES =
-  "(min-width: 1320px) 1256px, (min-width: 1024px) calc(100vw - 4rem), (min-width: 768px) calc(100vw - 3rem), calc(100vw - 2rem)";
+  `(min-width: 1320px) 1256px, (min-width: 1024px) calc(100vw - 4rem), (min-width: 768px) calc(100vw - 3rem), ${sharpPhone("100vw - 2rem")}, calc(100vw - 2rem)`;
 
 /**
  * Art direction: the wide banner from md up, the tall one (1086×1448, empty
@@ -68,8 +69,9 @@ function HeroPicture() {
   } = getImageProps({ ...common, src: "/images/hero/kids-playground-hero-mobile.jpg", width: 1086, height: 1448 });
   return (
     <picture>
-      <source media="(min-width: 768px)" srcSet={wide} width={2172} height={724} />
-      <source media="(max-width: 767px)" srcSet={tall} width={1086} height={1448} />
+      {/* `sizes` on each source too: without it a phone takes the banner at 100vw of its full pixel density. */}
+      <source media="(min-width: 768px)" srcSet={wide} sizes={HERO_SIZES} width={2172} height={724} />
+      <source media="(max-width: 767px)" srcSet={tall} sizes={HERO_SIZES} width={1086} height={1448} />
       {/* Small tablets (sm, below md): the tall banner cropped a little from the top (4:5), so it isn't taller than the screen. */}
       <img {...img} alt={HERO_ALT} className="block h-auto w-full sm:aspect-[4/5] sm:object-cover sm:object-bottom md:aspect-auto" />
     </picture>

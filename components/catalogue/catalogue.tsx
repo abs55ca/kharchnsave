@@ -1,11 +1,15 @@
 import Link from "next/link";
+import { redirect, RedirectType } from "next/navigation";
 import { ProductGrid } from "@/components/product/product-card";
-import { searchCatalog, type Facets } from "@/lib/catalog/catalog";
+import { filterProducts, getAllProducts, getBrandNames, searchCatalog, type Facets } from "@/lib/catalog/catalog";
+import { parseSearchIntent } from "@/lib/catalog/search-intent";
 import { DEPARTMENTS, DEPARTMENT_ORDER, STYLE_LABELS } from "@/lib/catalog/labels";
 import {
   activeFilterCount,
   catalogHref,
   parseCatalogQuery,
+  showAllHref,
+  shownCount,
   type CatalogQuery,
 } from "@/lib/catalog/query";
 import { pluralize } from "@/lib/format";
@@ -13,11 +17,20 @@ import { SOON_DEPARTMENTS } from "@/lib/site";
 import { CatalogueStateProvider, ResultsRegion } from "./catalogue-state";
 import { ActiveFilters, MobileFilters, SortSelect } from "./catalogue-toolbar";
 import { FilterPanel } from "./filter-panel";
+import { ShowAll } from "./show-all";
 
 type RawSearchParams = Record<string, string | string[] | undefined>;
 
-function catalogueTitle(query: CatalogQuery, raw: RawSearchParams) {
+function catalogueTitle(query: CatalogQuery, raw: RawSearchParams, facets: Facets) {
   if (query.q) return `Results for “${query.q}”`;
+  const brand = query.brands.length === 1 ? facets.brands.find((b) => b.value === query.brands[0])?.label : undefined;
+  const sizeAndStock = query.sizes.length + (query.inStock ? 1 : 0) + query.categories.length + query.types.length;
+  if (brand && query.sizes.length === 1 && activeFilterCount(query) - 1 === sizeAndStock) {
+    return `${brand} in EU ${query.sizes[0]}`;
+  }
+  if (query.sizes.length === 1 && query.categories.length === 1 && activeFilterCount(query) === sizeAndStock) {
+    return `${DEPARTMENTS[query.categories[0]].possessive} shoes in EU ${query.sizes[0]}`;
+  }
   const onlyDept = query.categories.length === 1 ? query.categories[0] : null;
   const onlyStyle = query.styles.length === 1 ? query.styles[0] : null;
   const others =
@@ -131,11 +144,40 @@ function EmptyState({ query, facets, total }: { query: CatalogQuery; facets: Fac
   );
 }
 
+/**
+ * A size typed into search ("Nike 42", "EU 42.5", "Salomon 37.5") becomes
+ * the exact size filter (and the brand filter, when only a brand was typed),
+ * at a shareable URL. Model numbers stay text ("Air Max 90").
+ */
+async function readSearch(query: CatalogQuery) {
+  if (!query.q) return null;
+  const intent = parseSearchIntent(query.q, await getBrandNames());
+  if (intent.sizes.length > 0) {
+    redirect(
+      catalogHref({
+        ...query,
+        q: intent.text,
+        sizes: [...new Set([...query.sizes, ...intent.sizes])].sort((a, b) => a - b),
+        brands: intent.brand && !query.brands.includes(intent.brand) ? [...query.brands, intent.brand] : query.brands,
+      }),
+      RedirectType.replace,
+    );
+  }
+  if (intent.suggestedSize === null || query.sizes.length > 0) return null;
+  // "Running 42": kept as text; offer the size too, if it leads anywhere.
+  const sized = { ...query, q: intent.suggestionText, sizes: [intent.suggestedSize] };
+  const count = filterProducts(await getAllProducts(), sized).length;
+  return count > 0 ? { size: intent.suggestedSize, count, href: catalogHref(sized) } : null;
+}
+
 export async function Catalogue({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
   const raw = await searchParams;
   const query = parseCatalogQuery(raw);
+  const suggestion = await readSearch(query);
   const { results, facets, total } = await searchCatalog(query);
-  const title = catalogueTitle(query, raw);
+  const title = catalogueTitle(query, raw, facets);
+  // One page of cards at a time: the whole catalogue is megabytes of HTML on a phone.
+  const shown = shownCount(raw.show, results.length);
 
   return (
     <CatalogueStateProvider query={query}>
@@ -163,17 +205,32 @@ export async function Catalogue({ searchParams }: { searchParams: Promise<RawSea
         </aside>
 
         <div className="min-w-0">
-          <div className="mb-4 flex min-w-0 items-center justify-between gap-3 lg:justify-end">
+          {/* Phones and tablets: Filters, the result count and Sort stay in reach while scrolling. */}
+          <div className="sticky top-0 z-20 -mx-4 mb-4 flex min-w-0 items-center justify-between gap-3 border-b border-line bg-white/95 px-4 py-2 backdrop-blur md:-mx-6 md:px-6 lg:static lg:mx-0 lg:justify-end lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
             <MobileFilters facets={facets} total={results.length} />
+            <p className="shrink-0 text-sm font-medium text-muted lg:hidden" aria-hidden="true">
+              {pluralize(results.length, "item")}
+            </p>
             <SortSelect />
           </div>
+          {suggestion ? (
+            <p className="mb-4 rounded-md bg-forest-soft px-4 py-3 text-sm">
+              Looking for size EU {suggestion.size}?{" "}
+              <Link href={suggestion.href} className="font-semibold text-forest link-underline">
+                Show {pluralize(suggestion.count, "pair")} in EU {suggestion.size}
+              </Link>
+            </p>
+          ) : null}
           <ActiveFilters facets={facets} />
           <ResultsRegion>
             {results.length > 0 ? (
               <>
                 <h2 className="sr-only">Products</h2>
                 {/* The first row on a phone (two columns) holds the largest image. */}
-                <ProductGrid products={results} eagerCount={2} />
+                <ProductGrid products={results.slice(0, shown)} eagerCount={2} />
+                {shown < results.length ? (
+                  <ShowAll href={showAllHref(query, results.length)} shown={shown} total={results.length} />
+                ) : null}
               </>
             ) : (
               <EmptyState query={query} facets={facets} total={total} />

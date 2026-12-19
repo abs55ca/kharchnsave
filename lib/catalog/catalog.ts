@@ -8,6 +8,8 @@ import {
   STATUS_LABELS,
   STYLE_LABELS,
 } from "./labels";
+import { showsLightUpBadge } from "./light-up";
+import { isOnSale } from "./pricing";
 import { slugify } from "./product-utils";
 import { PRICE_RANGES, type CatalogQuery } from "./query";
 import { fetchPublishedProducts } from "./supabase-catalog";
@@ -64,7 +66,9 @@ type FacetKey =
   | "brand"
   | "condition"
   | "price"
-  | "stock";
+  | "stock"
+  | "sale"
+  | "lights";
 
 export type FacetOption<V extends string | number = string> = {
   value: V;
@@ -81,6 +85,10 @@ export type Facets = {
   conditions: FacetOption<Product["condition"]>[];
   prices: FacetOption[];
   inStock: number;
+  /** On sale with a verified "was" price. */
+  onSale: number;
+  /** Light-up soles checked to work in both shoes. */
+  lightUp: number;
 };
 
 const DEPARTMENT_KEYWORDS: Record<Product["department"], string[]> = {
@@ -144,6 +152,10 @@ function matches(product: Product, query: CatalogQuery, except?: FacetKey) {
     const range = PRICE_RANGES.find((r) => r.id === query.price);
     if (range && (product.price < range.min || product.price >= range.max)) return false;
   }
+  // A budget is strict: "under Rs. 6,000" never includes Rs. 6,000.
+  if (query.under !== null && product.price >= query.under) return false;
+  if (except !== "sale" && query.onSale && !isOnSale(product)) return false;
+  if (except !== "lights" && query.lightUp && !showsLightUpBadge(product.lightUp)) return false;
   const variants = variantsInSize(product, query, except === "size");
   if (variants.length === 0) return false;
   if (except !== "stock" && query.inStock && !variants.some((v) => v.stock > 0)) return false;
@@ -234,14 +246,26 @@ function buildFacets(all: Product[], query: CatalogQuery): Facets {
     inStock: without("stock").filter((p) =>
       variantsInSize(p, query, false).some((v) => v.stock > 0),
     ).length,
+    onSale: without("sale").filter((p) => isOnSale(p)).length,
+    lightUp: without("lights").filter((p) => showsLightUpBadge(p.lightUp)).length,
   };
+}
+
+/** Search, filter and sort a list of products (pure: the shop and tests use it). */
+export function filterProducts(all: Product[], query: CatalogQuery) {
+  return sortProducts(
+    all.filter((p) => matches(p, query)),
+    query.sort,
+  );
 }
 
 export async function searchCatalog(query: CatalogQuery) {
   const all = await fetchPublishedProducts();
-  const results = sortProducts(
-    all.filter((p) => matches(p, query)),
-    query.sort,
-  );
+  const results = filterProducts(all, query);
   return { results, facets: buildFacets(all, query), total: all.length };
+}
+
+/** Every brand in the published catalogue (for reading brand names out of a search). */
+export async function getBrandNames() {
+  return [...new Set((await fetchPublishedProducts()).map((p) => p.brand))];
 }

@@ -5,6 +5,7 @@ import { DEPARTMENTS, DEPARTMENT_ORDER } from "@/lib/catalog/labels";
 import { formatPrice, pluralize } from "@/lib/format";
 import { CartAvailabilityNote, CartLines } from "./cart-lines";
 import { useCart } from "./cart-provider";
+import { DeliveryEstimate } from "./delivery-estimate";
 
 export function CartPageView() {
   const { lines, count, subtotal, hydrated } = useCart();
@@ -59,6 +60,7 @@ export function CartPageView() {
             <dd>{formatPrice(subtotal)}</dd>
           </div>
         </dl>
+        <DeliveryEstimate />
         <CartAvailabilityNote />
         <Link href="/checkout" className="btn btn-lime h-12 w-full text-[15px]">
           Continue to checkout

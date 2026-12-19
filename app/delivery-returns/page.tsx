@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import { SupportChannels } from "@/components/contact/support-channels";
 import { PageHeader } from "@/components/layout/page-header";
+import { getPublicSupport } from "@/lib/contact/support";
 
 export const metadata: Metadata = {
   title: "Delivery & Returns",
@@ -21,23 +25,17 @@ export default function DeliveryReturnsPage() {
           </p>
         </section>
 
-        <section aria-labelledby="confirm-heading">
-          <h2 id="confirm-heading" className="text-base font-bold text-ink">
-            We confirm every order
-          </h2>
-          <p className="mt-2">
-            After you place an order, we contact you by phone or WhatsApp to confirm it before it&apos;s dispatched.
-            Your items are held for you until then.
-          </p>
-        </section>
-
         <section aria-labelledby="delivery-heading">
           <h2 id="delivery-heading" className="text-base font-bold text-ink">
             Delivery charges
           </h2>
           <p className="mt-2">
-            The delivery charge for your city, and the order total that gets free delivery, are shown at checkout
-            before you place your order.
+            Enter your city in your{" "}
+            <Link href="/cart" className="font-semibold text-forest link-underline">
+              cart
+            </Link>{" "}
+            to see the delivery charge and the total you&apos;ll pay on delivery. Checkout shows the final amount,
+            including any free-delivery threshold, before you place your order.
           </p>
         </section>
 
@@ -52,6 +50,9 @@ export default function DeliveryReturnsPage() {
             </Link>{" "}
             with your order number and we&apos;ll get back to you.
           </p>
+          <Suspense fallback={null}>
+            <ReturnsSupport />
+          </Suspense>
         </section>
 
         <p className="text-muted">
@@ -66,6 +67,19 @@ export default function DeliveryReturnsPage() {
           before you order.
         </p>
       </div>
+    </div>
+  );
+}
+
+/** The owner's public channels, read at request time (lib/contact/support.ts). */
+async function ReturnsSupport() {
+  await connection();
+  const support = getPublicSupport();
+  if (support.length === 0) return null;
+  return (
+    <div className="mt-3">
+      <p>Or reach us directly:</p>
+      <SupportChannels channels={support} className="mt-2" />
     </div>
   );
 }

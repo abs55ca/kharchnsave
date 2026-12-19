@@ -30,7 +30,7 @@ describe("makePlan", () => {
     });
     expect(p.fields!.name).not.toContain("PUMA");
     expect(p.sizes).toEqual([{ size: 43, stock: 1 }]);
-    expect(p.fields!.description).toBe("Pre-loved PUMA Rebound V6 Low, unisex (men's and women's), in EU 43. Condition: Premium. The photos show this exact pair.");
+    expect(p.fields!.description).toBe("Pre-loved PUMA Rebound V6 Low, unisex (men's and women's), in EU 43. The photos show this exact pair.");
     expect(p.photos.map((x) => x.name)).toEqual(["a.jpg", "b.jpg", "PUMA - Rebound V6 Low - u - p - 50 - 43.jpg"]);
     expect(p.key).toMatch(/^[0-9a-f]{32}$/);
   });

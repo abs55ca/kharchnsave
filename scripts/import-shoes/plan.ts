@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { EMPTY_PRODUCT, LIMITS, STYLES, suggestSlug, validateProduct, type ProductFields, type SizeRow } from "@/lib/admin/product-input";
-import { CONDITION_LABELS, DEPARTMENTS } from "@/lib/catalog/labels";
+import { DEPARTMENTS } from "@/lib/catalog/labels";
 import type { Department, Style } from "@/lib/catalog/types";
 import { DEFAULT_ENDING, scorePrice } from "@/lib/pricing/rules";
 import { GENDERS, parseProductName, type ParsedName } from "./filename";
@@ -67,10 +67,15 @@ export function departmentFromPath(folder: string): Department | null {
   return null;
 }
 
-/** A short factual description from the file name only (nothing invented). */
+/**
+ * A short factual description from the file name only (nothing invented).
+ * The grade isn't repeated here: the shop shows it from the product's
+ * condition, so a later regrade can't leave the description saying another
+ * grade (lib/catalog/grade-copy.ts).
+ */
 export function describePair(p: ParsedName, brand: string) {
   const who = p.department === "unisex" ? "unisex (men's and women's)" : DEPARTMENTS[p.department].possessive.toLowerCase();
-  return `Pre-loved ${brand} ${p.model}, ${who}, in EU ${p.size}. Condition: ${CONDITION_LABELS[p.condition]}. The photos show this exact pair.`;
+  return `Pre-loved ${brand} ${p.model}, ${who}, in EU ${p.size}. The photos show this exact pair.`;
 }
 
 export async function makePlan(groups: Group[], scanIssues: ScanIssue[], options: PlanOptions) {

@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, ZoomInIcon, ZoomOutIcon } from "@/components/icons";
 import { largestLoadedCopy, loadedDirectly } from "@/lib/catalog/loaded-photo";
 import type { ProductImage } from "@/lib/catalog/types";
+import { sharpPhone } from "@/lib/image-sizes";
 
 /*
  * The product photos: a row of photos that scrolls sideways (swipe on phones,
@@ -251,7 +252,7 @@ export function ProductGallery({ images, name }: { images: ProductImage[]; name:
                 near={Math.abs(i - index) <= 1}
                 // Full width minus the page's gutters (.container-page) below the
                 // two-column layout: on a 390 px phone the photo is 358 px wide.
-                sizes="(min-width: 1320px) 680px, (min-width: 1024px) 52vw, (min-width: 768px) calc(100vw - 48px), calc(100vw - 32px)"
+                sizes={`(min-width: 1320px) 680px, (min-width: 1024px) 52vw, (min-width: 768px) calc(100vw - 48px), ${sharpPhone("100vw - 32px")}, calc(100vw - 32px)`}
               />
             </li>
           ))}

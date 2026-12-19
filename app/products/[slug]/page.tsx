@@ -3,16 +3,21 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ConditionBadge, LightUpBadge, SaleBadge, StatusBadge } from "@/components/product/badges";
-import { ProductGrid } from "@/components/product/product-card";
+import { CameraIcon } from "@/components/icons";
+import { MoreInSize } from "@/components/product/more-in-size";
 import { ProductGallery } from "@/components/product/product-gallery";
 import { ProductPrice } from "@/components/product/product-price";
 import { PurchasePanel } from "@/components/product/purchase-panel";
-import { getAllProducts, getProductBySlug, getRelatedProducts } from "@/lib/catalog/catalog";
+import { getAllProducts, getProductBySlug } from "@/lib/catalog/catalog";
+import { shopDescription } from "@/lib/catalog/grade-copy";
 import { CONDITIONS, DEPARTMENTS, STATUS_LABELS, STYLE_LABELS } from "@/lib/catalog/labels";
+import { getMoreInSize, sectionQuery, sectionsOf } from "@/lib/catalog/merchandising";
+import { catalogHref } from "@/lib/catalog/query";
 import { lightUpDisclosure, showsLightUpBadge } from "@/lib/catalog/light-up";
 import { isOnSale, saleBadgeText } from "@/lib/catalog/pricing";
-import { fullName } from "@/lib/catalog/product-utils";
+import { fullName, isInStock, sizeLabel } from "@/lib/catalog/product-utils";
 import { formatPrice } from "@/lib/format";
+import { sizeGuideHref } from "@/lib/sizes";
 
 // Prerenders the products published at build time; others render on first
 // request. Cache Components needs at least one entry, so an empty catalogue
@@ -33,7 +38,7 @@ export async function generateMetadata({
     title: fullName(product),
     description: `${STATUS_LABELS[product.status]} ${product.name} — ${formatPrice(product.price)}${
       isOnSale(product) ? ` (sale; was ${formatPrice(product.regularPrice!)})` : ""
-    }. ${product.description}`,
+    }. ${shopDescription(product.description)}`,
   };
 }
 
@@ -54,10 +59,37 @@ async function ProductDetails({ params }: Pick<PageProps<"/products/[slug]">, "p
   const product = await getProductBySlug(slug);
   if (!product) notFound();
 
-  const related = await getRelatedProducts(product);
   const department = DEPARTMENTS[product.department];
   const condition = CONDITIONS.find((c) => c.value === product.condition)!;
   const lights = product.lightUp ? lightUpDisclosure(product.lightUp) : null;
+  const preloved = product.status === "preloved";
+  const soldOut = !isInStock(product);
+  const description = shopDescription(product.description);
+  const notes = product.conditionNotes.filter((n) => n.trim() !== "");
+  const section = sectionsOf(product)[0] ?? "men";
+  const sizes = product.variants.map((v) => v.size);
+  const sizeText = sizeLabel(product);
+
+  // Exact-size alternatives: in the same section and size, never a nearby size.
+  const LIMIT = 4;
+  const alternatives = await getMoreInSize(product, LIMIT);
+  const more = (
+    <MoreInSize
+      headingId="more-in-size-heading"
+      products={alternatives}
+      limit={LIMIT}
+      title={preloved ? `More in ${sizeText}` : `More kids' shoes in ${sizeText}`}
+      viewAll={{
+        href: catalogHref(sectionQuery(section, { sizes })),
+        label: `View all in ${sizeText}`,
+      }}
+      broader={{
+        href: catalogHref(sectionQuery(section)),
+        label: preloved ? `All ${DEPARTMENTS[section].possessive.toLowerCase()} pre-loved pairs (any size)` : "All kids' shoes (any size)",
+      }}
+      changeSizeHref={section === "kids" ? "/size-guide#kids-sizes" : "/#find-your-fit"}
+    />
+  );
 
   return (
     <>
@@ -83,7 +115,16 @@ async function ProductDetails({ params }: Pick<PageProps<"/products/[slug]">, "p
       </nav>
 
       <div className="grid gap-8 lg:grid-cols-[1.1fr_1fr] lg:gap-12">
-        <ProductGallery images={product.images} name={product.name} />
+        {/* min-w-0: the gallery's photo strip must not widen the grid column on phones. */}
+        <div className="min-w-0">
+          <ProductGallery images={product.images} name={product.name} />
+          {preloved ? (
+            <p className="mt-3 flex items-center gap-2 text-sm font-medium text-forest">
+              <CameraIcon width={18} height={18} aria-hidden="true" />
+              Photos show this exact pair{product.images.length > 1 ? ` (${product.images.length} photos)` : ""}.
+            </p>
+          ) : null}
+        </div>
 
         <div>
           {product.brand.trim().toLowerCase() !== "unbranded" ? (
@@ -96,14 +137,13 @@ async function ProductDetails({ params }: Pick<PageProps<"/products/[slug]">, "p
             <StatusBadge status={product.status} />
             <ConditionBadge condition={product.condition} />
             {showsLightUpBadge(product.lightUp) ? <LightUpBadge /> : null}
-            <span>
-              <span className="text-muted">Condition: </span>
-              <Link href="/condition-guide" className="font-medium link-underline">
-                {condition.label}
-              </Link>
-            </span>
-            {lights?.warning ? (
-              <span className="font-semibold text-danger">Light-up soles: {lights.short}</span>
+            {preloved ? (
+              <span>
+                <span className="text-muted">Condition: </span>
+                <Link href="/condition-guide" className="font-medium link-underline">
+                  {condition.label}
+                </Link>
+              </span>
             ) : null}
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -115,49 +155,37 @@ async function ProductDetails({ params }: Pick<PageProps<"/products/[slug]">, "p
           ) : null}
 
           <div className="mt-6 border-t border-line pt-6">
-            <PurchasePanel product={product} />
+            <PurchasePanel
+              product={product}
+              lights={
+                product.lightUp && lights
+                  ? { text: lights.text, warning: lights.warning, activationLabel: lights.activationLabel, activation: product.lightUp.activation }
+                  : null
+              }
+              grade={preloved ? { label: condition.label, summary: condition.summary, notes } : null}
+            />
           </div>
 
-          <section aria-labelledby="condition-heading" className="mt-8 rounded-lg bg-cream p-5">
-            <h2 id="condition-heading" className="text-base font-bold">
-              {product.status === "preloved" ? "Condition notes" : "Condition"}
-            </h2>
-            <p className="mt-1 text-sm">
-              <span className="font-semibold">{condition.label}:</span> {condition.summary}
-            </p>
-            {product.conditionNotes.length > 0 ? (
-              <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-ink/85">
-                {product.conditionNotes.map((note) => (
-                  <li key={note}>{note}</li>
-                ))}
-              </ul>
-            ) : null}
-            {product.lightUp && lights ? (
-              <div className="mt-3 text-sm">
-                <p className={lights.warning ? "font-semibold text-danger" : undefined}>{lights.text}</p>
-                {product.lightUp.activation ? (
-                  <p className="mt-1">
-                    <span className="text-muted">{lights.activationLabel}: </span>
-                    {product.lightUp.activation}
-                  </p>
-                ) : null}
-              </div>
-            ) : null}
-            <Link href="/condition-guide" className="mt-3 inline-block text-sm font-semibold text-forest link-underline">
-              Read the condition guide
-            </Link>
-          </section>
+          {soldOut ? <div className="mt-8">{more}</div> : null}
+
 
           <section aria-labelledby="details-heading" className="mt-8">
             <h2 id="details-heading" className="text-base font-bold">
               Details
             </h2>
-            <p className="mt-2 text-sm leading-relaxed text-ink/85">{product.description}</p>
+            {description ? <p className="mt-2 text-sm leading-relaxed text-ink/85">{description}</p> : null}
             <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
               <dt className="text-muted">Brand</dt>
               <dd>{product.brand}</dd>
               <dt className="text-muted">Department</dt>
               <dd>{department.label}</dd>
+              <dt className="text-muted">Size</dt>
+              <dd>
+                {sizeText}{" "}
+                <Link href={sizeGuideHref(product.department, sizes.length === 1 ? sizes[0] : undefined)} className="text-forest link-underline">
+                  Size guide
+                </Link>
+              </dd>
               <dt className="text-muted">Style</dt>
               <dd>{product.styles.map((s) => STYLE_LABELS[s]).join(", ")}</dd>
               <dt className="text-muted">Colour</dt>
@@ -169,19 +197,7 @@ async function ProductDetails({ params }: Pick<PageProps<"/products/[slug]">, "p
         </div>
       </div>
 
-      {related.length > 0 ? (
-        <section aria-labelledby="related-heading" className="mt-16">
-          <div className="mb-5 flex items-end justify-between gap-4">
-            <h2 id="related-heading" className="text-xl font-bold md:text-2xl">
-              You might also like
-            </h2>
-            <Link href={department.href} className="text-sm font-semibold text-forest hover:underline">
-              View all
-            </Link>
-          </div>
-          <ProductGrid products={related} />
-        </section>
-      ) : null}
+      {soldOut ? null : <div className="mt-16">{more}</div>}
     </>
   );
 }

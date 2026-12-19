@@ -4,6 +4,7 @@ import Link from "next/link";
 import { PageHeader } from "@/components/layout/page-header";
 import { DEPARTMENTS, DEPARTMENT_ORDER } from "@/lib/catalog/labels";
 import { COMING_SOON } from "@/lib/coming-soon";
+import { sharpPhone } from "@/lib/image-sizes";
 
 export const metadata: Metadata = {
   title: "Coming Soon",
@@ -30,7 +31,7 @@ export default function ComingSoonPage() {
                 src={item.image}
                 alt={item.alt}
                 fill
-                sizes="(min-width: 768px) 50vw, 100vw"
+                sizes={`(min-width: 768px) 50vw, ${sharpPhone("100vw")}, 100vw`}
                 className="object-cover"
               />
               <span className="eyebrow absolute left-3 top-3 rounded-sm bg-white px-2 py-1 text-[11px] text-ink">

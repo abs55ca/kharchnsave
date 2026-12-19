@@ -3,9 +3,11 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { ContactForm } from "@/components/contact/contact-form";
+import { SupportChannels } from "@/components/contact/support-channels";
 import { PageHeader } from "@/components/layout/page-header";
 import { getCheckoutConfig } from "@/lib/checkout/config";
 import { isContactTopic } from "@/lib/contact/input";
+import { contactFormProblems, getPublicSupport } from "@/lib/contact/support";
 import { getEmailConfig } from "@/lib/email/resend";
 
 export const metadata: Metadata = {
@@ -14,7 +16,7 @@ export const metadata: Metadata = {
 };
 
 const QUICK_LINKS = [
-  { href: "/delivery-returns", label: "Delivery & Returns", text: "Cash on delivery, delivery charges and how orders are confirmed." },
+  { href: "/delivery-returns", label: "Delivery & Returns", text: "Cash on delivery and delivery charges." },
   { href: "/size-guide", label: "Size Guide", text: "Find the right EU size, with kids' ages." },
   { href: "/condition-guide", label: "Condition Guide", text: "What each condition grade means." },
 ];
@@ -59,14 +61,34 @@ async function Form({ searchParams }: Pick<PageProps<"/contact">, "searchParams"
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
   const topic = one(query.topic);
   const order = one(query.order).toUpperCase();
-  const siteKey = getCheckoutConfig().turnstileSiteKey;
-  if (!siteKey || !getEmailConfig()) {
+  const config = getCheckoutConfig();
+  const siteKey = config.turnstileSiteKey;
+  const support = getPublicSupport();
+  // The form needs the bot check (both keys) and an inbox to send to; the action checks the same.
+  const problems = contactFormProblems(config, !!getEmailConfig());
+  if (!siteKey || problems.length > 0) {
+    // For the owner: which settings are missing, by name only (server log, never the page).
+    console.warn(`[contact] The contact form is off. Missing settings: ${problems.join(", ")}.`);
     return (
       <div role="status" className="rounded-lg border border-line p-6">
-        <h2 className="text-lg font-bold">Messages can&apos;t be sent right now</h2>
-        <p className="mt-2 text-sm text-ink/85">Please try again a little later.</p>
+        <h2 className="text-lg font-bold">Our message form isn&apos;t available right now</h2>
+        {support.length > 0 ? (
+          <>
+            <p className="mt-2 text-sm text-ink/85">You can still reach us here:</p>
+            <SupportChannels channels={support} className="mt-4" />
+          </>
+        ) : (
+          <p className="mt-2 text-sm text-ink/85">Please try again later.</p>
+        )}
       </div>
     );
   }
-  return <ContactForm siteKey={siteKey} topic={isContactTopic(topic) ? topic : null} order={/^[A-Z0-9-]{1,30}$/.test(order) ? order : ""} />;
+  return (
+    <ContactForm
+      siteKey={siteKey}
+      topic={isContactTopic(topic) ? topic : null}
+      order={/^[A-Z0-9-]{1,30}$/.test(order) ? order : ""}
+      support={support}
+    />
+  );
 }

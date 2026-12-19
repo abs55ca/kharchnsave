@@ -5,7 +5,7 @@ import { SectionHeading } from "./section-heading";
 
 export function SizeShortcuts() {
   return (
-    <section aria-labelledby="find-your-fit-heading" className="container-page pt-12 md:pt-16">
+    <section id="find-your-fit" aria-labelledby="find-your-fit-heading" className="container-page scroll-mt-4 pt-12 md:pt-16">
       <div className="rounded-lg border border-line bg-cream px-4 py-6 md:px-8 md:py-8">
         <SectionHeading
           id="find-your-fit-heading"
@@ -21,7 +21,8 @@ export function SizeShortcuts() {
           {ADULT_EU_SHORTCUTS.map((size) => (
             <li key={size}>
               <Link
-                href={catalogHref({ sizes: [size] })}
+                // Adult pre-loved pairs only: kids' shoes share some EU sizes.
+                href={catalogHref({ categories: ["men", "women"], types: ["preloved"], sizes: [size] })}
                 className="flex h-11 items-center justify-center rounded-md border border-line bg-white text-sm font-semibold text-ink hover:border-forest hover:bg-forest hover:text-white"
                 aria-label={`EU size ${size}`}
               >

@@ -92,9 +92,6 @@ export function kidsAgeLabel(sizes: number[]) {
   return formatAge(Math.min(...ranges.map((r) => r[0])), Math.max(...ranges.map((r) => r[1])));
 }
 
-/** Adult EU sizes offered as shortcuts on the homepage. */
-export const ADULT_EU_SHORTCUTS = ADULT_SIZES.map((s) => s.eu);
-
 /** Short conversion string, e.g. "UK 9 · US 9.5"; unisex pairs give both US sizes ("US M 9.5 / W 11"). */
 export function sizeConversion(eu: number, department: "men" | "women" | "unisex" | "kids") {
   if (department === "kids") {
@@ -105,4 +102,69 @@ export function sizeConversion(eu: number, department: "men" | "women" | "unisex
   if (!row) return null;
   if (department === "unisex") return `UK ${row.uk} · US M ${row.usMen} / W ${row.usWomen}`;
   return `UK ${row.uk} · US ${department === "men" ? row.usMen : row.usWomen}`;
+}
+
+/** Adult EU sizes offered as shortcuts on the homepage. */
+export const ADULT_EU_SHORTCUTS = ADULT_SIZES.map((s) => s.eu);
+
+/* ---------- Size guide: one mapping for the guide and product pages ---------- */
+
+export type SizeGroup = "adult" | "kids";
+
+export function sizeGroup(department: "men" | "women" | "unisex" | "kids"): SizeGroup {
+  return department === "kids" ? "kids" : "adult";
+}
+
+/** The guide row's id, e.g. "adult-eu-42-5". */
+export function sizeAnchor(eu: number, group: SizeGroup) {
+  return `${group}-eu-${String(eu).replace(".", "-")}`;
+}
+
+/** Straight to a size's row in the guide (or its section). */
+export function sizeGuideHref(department: "men" | "women" | "unisex" | "kids", eu?: number) {
+  const group = sizeGroup(department);
+  return `/size-guide#${eu === undefined ? `${group}-sizes` : sizeAnchor(eu, group)}`;
+}
+
+export type SizeGuideRow = {
+  eu: number;
+  /** "UK 8"-style values; null when not measured for this size (never interpolated). */
+  uk: number | null;
+  usMen: number | null;
+  usWomen: number | null;
+  us: number | null;
+  footCm: number | null;
+  /** Typical age (kids only), approximate. */
+  age: string | null;
+  /** Some listing in the shop has this size. */
+  listed: boolean;
+};
+
+/**
+ * Rows for the size guide: every size in the conversion table plus every
+ * size listed in the shop (half sizes, kids' 31+ and adults above 46
+ * included). Sizes without a verified conversion show none: nothing is
+ * worked out between rows.
+ */
+export function sizeGuideRows(group: SizeGroup, listedSizes: number[]): SizeGuideRow[] {
+  const table = group === "adult" ? ADULT_SIZES.map((r) => r.eu) : KIDS_SIZES.map((r) => r.eu);
+  const listed = new Set(listedSizes);
+  return [...new Set([...table, ...listedSizes])]
+    .sort((a, b) => a - b)
+    .map((eu) => {
+      const adult = group === "adult" ? ADULT_SIZES.find((r) => r.eu === eu) : undefined;
+      const kids = group === "kids" ? KIDS_SIZES.find((r) => r.eu === eu) : undefined;
+      // Typical ages are listed for whole sizes only; a half size isn't given one.
+      const age = group === "kids" && Number.isInteger(eu) ? kidsAgeLabel([eu]) : null;
+      return {
+        eu,
+        uk: adult?.uk ?? kids?.uk ?? null,
+        usMen: adult?.usMen ?? null,
+        usWomen: adult?.usWomen ?? null,
+        us: kids?.us ?? null,
+        footCm: adult?.footCm ?? kids?.footCm ?? null,
+        age,
+        listed: listed.has(eu),
+      };
+    });
 }

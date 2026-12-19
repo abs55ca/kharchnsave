@@ -101,7 +101,7 @@ export type CustomerOrderView = {
 };
 
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
-  awaiting_confirmation: "Waiting for us to confirm",
+  awaiting_confirmation: "Order received",
   confirmed: "Confirmed",
   dispatched: "With the courier",
   delivery_failed: "Delivery attempt failed",

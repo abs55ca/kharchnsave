@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useMemo, useRef, useState } from "react";
 import { formatPrice } from "@/lib/format";
+import { sharpPhone } from "@/lib/image-sizes";
 
 export type AffiliateShoe = {
   id: string;
@@ -78,7 +79,7 @@ function ShoeCard({ shoe, discount, eager }: { shoe: AffiliateShoe; discount: st
               src={image.src}
               alt={image.alt}
               fill
-              sizes="(min-width: 1024px) 28vw, (min-width: 640px) 42vw, 85vw"
+              sizes={`(min-width: 1024px) 28vw, (min-width: 640px) 42vw, ${sharpPhone("85vw")}, 85vw`}
               className="object-cover"
               {...(eager && i === 0 ? { loading: "eager" as const, fetchPriority: "high" as const } : {})}
             />

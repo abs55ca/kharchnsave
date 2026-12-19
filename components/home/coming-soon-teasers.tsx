@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { COMING_SOON } from "@/lib/coming-soon";
+import { sharpPhone } from "@/lib/image-sizes";
 
 export function ComingSoonTeasers() {
   return (
@@ -20,7 +21,7 @@ export function ComingSoonTeasers() {
                   src={item.image}
                   alt=""
                   fill
-                  sizes="144px"
+                  sizes={`${sharpPhone("144px")}, 144px`}
                   className="object-cover"
                 />
               </span>

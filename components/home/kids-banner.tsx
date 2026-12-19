@@ -3,6 +3,7 @@ import Link from "next/link";
 import { LongArrowIcon } from "@/components/icons";
 import { getSizeRange } from "@/lib/catalog/catalog";
 import { DEPARTMENTS } from "@/lib/catalog/labels";
+import { sharpPhone } from "@/lib/image-sizes";
 
 export async function KidsBanner() {
   const sizes = await getSizeRange("kids");
@@ -15,7 +16,7 @@ export async function KidsBanner() {
             src="/images/banners/kids-adventures.jpg"
             alt="Child's feet in black sneakers with teal wing details, standing on grass"
             fill
-            sizes="(min-width: 768px) 55vw, 100vw"
+            sizes={`(min-width: 768px) 55vw, ${sharpPhone("100vw")}, 100vw`}
             className="object-cover"
             style={{ objectPosition: "60% 60%" }}
           />

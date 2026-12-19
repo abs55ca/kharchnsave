@@ -5,8 +5,10 @@ import { CloseIcon, FilterIcon } from "@/components/icons";
 import { Drawer } from "@/components/ui/drawer";
 import type { Facets } from "@/lib/catalog/catalog";
 import { CONDITION_LABELS, DEPARTMENTS, STATUS_LABELS, STYLE_LABELS } from "@/lib/catalog/labels";
+import { formatPrice } from "@/lib/format";
 import {
   activeFilterCount,
+  NO_FILTERS,
   PRICE_RANGES,
   SORT_OPTIONS,
   type CatalogQuery,
@@ -29,7 +31,7 @@ export function SortSelect() {
         id={id}
         value={query.sort}
         onChange={(event) => update({ sort: event.target.value as SortKey })}
-        className="h-10 w-full min-w-0 max-w-full truncate rounded-md border border-line bg-white pl-3 pr-8 text-sm font-medium hover:border-forest sm:w-auto"
+        className="h-11 w-full min-w-0 max-w-full truncate rounded-md border border-line bg-white pl-3 pr-8 text-sm font-medium hover:border-forest sm:w-auto"
       >
         {SORT_OPTIONS.map((option) => (
           <option key={option.value} value={option.value}>
@@ -53,7 +55,7 @@ export function MobileFilters({ facets, total }: { facets: Facets; total: number
         type="button"
         onClick={() => setOpen(true)}
         aria-haspopup="dialog"
-        className="btn btn-outline h-10 lg:hidden"
+        className="btn btn-outline h-11 shrink-0 lg:hidden"
       >
         <FilterIcon width={18} height={18} />
         Filters
@@ -116,6 +118,9 @@ function activeChips(query: CatalogQuery, facets: Facets): Chip[] {
           },
         ]
       : []),
+    ...(query.under
+      ? [{ key: "under", label: `Under ${formatPrice(query.under)}`, remove: { under: null } }]
+      : []),
     ...query.brands.map((v) => ({
       key: `brand-${v}`,
       label: brandLabel.get(v) ?? v,
@@ -131,6 +136,8 @@ function activeChips(query: CatalogQuery, facets: Facets): Chip[] {
       label: STYLE_LABELS[v],
       remove: { styles: query.styles.filter((x) => x !== v) },
     })),
+    ...(query.onSale ? [{ key: "sale", label: "On sale", remove: { onSale: false } }] : []),
+    ...(query.lightUp ? [{ key: "lights", label: "Light-up (lights tested)", remove: { lightUp: false } }] : []),
     ...(query.inStock
       ? [{ key: "stock", label: "In stock only", remove: { inStock: false } }]
       : []),
@@ -151,7 +158,7 @@ export function ActiveFilters({ facets }: { facets: Facets }) {
             <button
               type="button"
               onClick={() => update(chip.remove)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-cream py-1 pl-3 pr-2 text-[13px] font-medium hover:border-forest"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-line bg-cream py-1 pl-3 pr-2 text-[13px] font-medium hover:border-forest"
             >
               {chip.label}
               <CloseIcon width={14} height={14} />
@@ -163,18 +170,7 @@ export function ActiveFilters({ facets }: { facets: Facets }) {
       {activeFilterCount(query) > 0 ? (
         <button
           type="button"
-          onClick={() =>
-            update({
-              categories: [],
-              types: [],
-              styles: [],
-              sizes: [],
-              brands: [],
-              conditions: [],
-              price: null,
-              inStock: false,
-            })
-          }
+          onClick={() => update(NO_FILTERS)}
           className="ml-1 text-[13px] font-semibold text-forest link-underline"
         >
           Clear filters

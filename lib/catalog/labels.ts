@@ -102,7 +102,7 @@ export const CONDITIONS: {
     label: "Good",
     summary: "Visible wear but fully wearable.",
     details:
-      "Noticeable creasing, marks or sole wear, described in the listing's condition notes.",
+      "Noticeable creasing, marks or sole wear. Check the photos, which show the actual pair.",
   },
 ];
 

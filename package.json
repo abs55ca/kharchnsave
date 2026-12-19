@@ -11,6 +11,7 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "db:verify": "node scripts/verify-catalogue.mjs",
+    "check:copy": "tsx scripts/check-product-copy.mts",
     "qr": "tsx scripts/generate-qr.ts",
     "test:db": "vitest run --config vitest.db.config.mts",
     "test:e2e:checkout": "node scripts/e2e-checkout-local.mjs",
