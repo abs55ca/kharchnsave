@@ -6,6 +6,8 @@ import { ConditionBadge, LightUpBadge, SaleBadge, StatusBadge } from "@/componen
 import { ProductGrid } from "@/components/product/product-card";
 import { ProductGallery } from "@/components/product/product-gallery";
 import { ProductPrice } from "@/components/product/product-price";
+import { getWhatsAppConfig, publicWhatsApp } from "@/lib/whatsapp/config";
+import { SITE_ORIGIN } from "@/lib/links";
 import { PurchasePanel } from "@/components/product/purchase-panel";
 import { getAllProducts, getProductBySlug, getRelatedProducts } from "@/lib/catalog/catalog";
 import { CONDITIONS, DEPARTMENTS, STATUS_LABELS, STYLE_LABELS } from "@/lib/catalog/labels";
@@ -56,6 +58,7 @@ async function ProductDetails({ params }: Pick<PageProps<"/products/[slug]">, "p
 
   const related = await getRelatedProducts(product);
   const department = DEPARTMENTS[product.department];
+  const chatDigits = publicWhatsApp(getWhatsAppConfig()).chatDigits;
   const condition = CONDITIONS.find((c) => c.value === product.condition)!;
   const lights = product.lightUp ? lightUpDisclosure(product.lightUp) : null;
 
@@ -115,7 +118,14 @@ async function ProductDetails({ params }: Pick<PageProps<"/products/[slug]">, "p
           ) : null}
 
           <div className="mt-6 border-t border-line pt-6">
-            <PurchasePanel product={product} />
+            <PurchasePanel
+              product={product}
+              whatsapp={chatDigits ? {
+                digits: chatDigits,
+                url: `${SITE_ORIGIN}/products/${product.slug}`,
+                condition: product.status === "preloved" ? `Pre-loved, ${condition.label}` : "New",
+              } : null}
+            />
           </div>
 
           <section aria-labelledby="condition-heading" className="mt-8 rounded-lg bg-cream p-5">

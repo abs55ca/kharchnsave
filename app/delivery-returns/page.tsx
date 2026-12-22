@@ -23,11 +23,10 @@ export default function DeliveryReturnsPage() {
 
         <section aria-labelledby="confirm-heading">
           <h2 id="confirm-heading" className="text-base font-bold text-ink">
-            We confirm every order
+            Website order confirmation
           </h2>
           <p className="mt-2">
-            After you place an order, we contact you by phone or WhatsApp to confirm it before it&apos;s dispatched.
-            Your items are held for you until then.
+            Your website order is confirmed at checkout. Save your private order link to check its status or ask us for an update on WhatsApp.
           </p>
         </section>
 

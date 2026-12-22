@@ -5,6 +5,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { CHECKOUT_KEY_PATTERN } from "@/lib/checkout/input";
 import { ORDER_STATUS_LABELS, PAYMENT_STATUS_LABELS, type CustomerOrderView } from "@/lib/checkout/types";
 import { formatPrice } from "@/lib/format";
+import { OrderWhatsApp, TrackOnWhatsApp, type OrderWhatsAppInfo } from "@/components/whatsapp/order-whatsapp";
 
 const rupees = (paisa: number) => formatPrice(paisa / 100);
 
@@ -21,7 +22,7 @@ const subscribe = (listener: () => void) => {
 
 type State =
   | { kind: "loading" }
-  | { kind: "found"; order: CustomerOrderView }
+  | { kind: "found"; order: CustomerOrderView; whatsapp: OrderWhatsAppInfo | null }
   | { kind: "none" }
   | { kind: "error"; message: string };
 
@@ -42,9 +43,9 @@ export function OrderStatus() {
       .then(async (response) => {
         if (response.status === 429) throw new Error("Too many lookups from this connection. Try again in a few minutes.");
         if (!response.ok) throw new Error("We couldn’t load your order just now. Try again shortly.");
-        return (await response.json()) as { order: CustomerOrderView | null };
+        return (await response.json()) as { order: CustomerOrderView | null; whatsapp?: OrderWhatsAppInfo };
       })
-      .then((body) => !cancelled && setState(body.order ? { kind: "found", order: body.order } : { kind: "none" }))
+      .then((body) => !cancelled && setState(body.order ? { kind: "found", order: body.order, whatsapp: body.whatsapp ?? null } : { kind: "none" }))
       .catch((error: Error) => !cancelled && setState({ kind: "error", message: error.message }));
     return () => {
       cancelled = true;
@@ -70,6 +71,9 @@ export function OrderStatus() {
         <p className="eyebrow text-muted">Order {order.order_number}</p>
         <h2 className="mt-2 text-xl font-bold md:text-2xl">{ORDER_STATUS_LABELS[order.status]}</h2>
         <div className="mt-3 space-y-2 text-sm leading-relaxed text-ink/85">
+          {order.status === "confirmed" ? (
+            <p>Thank you, {order.first_name}. We’re preparing your order. If we need to reach you, we’ll use the number ending {order.phone_last_digits}.</p>
+          ) : null}
           {order.status === "awaiting_confirmation" ? (
             <p>
               Thank you, {order.first_name}. We’ll call or WhatsApp you on the number ending {order.phone_last_digits} to
@@ -83,6 +87,7 @@ export function OrderStatus() {
           ) : null}
           <p>Delivering to {order.city}. Payment: {PAYMENT_STATUS_LABELS[order.payment_status]}.</p>
         </div>
+        {state.whatsapp ? <TrackOnWhatsApp info={state.whatsapp} orderNumber={order.order_number} /> : null}
         <div className="mt-5 rounded-md bg-cream p-4 text-sm">
           <p className="font-semibold">Save this private link</p>
           <p className="mt-1 text-muted">
@@ -98,6 +103,9 @@ export function OrderStatus() {
             {copied ? "Link copied" : "Copy link"}
           </button>
         </div>
+        {state.whatsapp && key ? (
+          <OrderWhatsApp info={state.whatsapp} phoneEnding={order.phone_last_digits} orderKey={key} />
+        ) : null}
         <div className="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-sm font-semibold">
           <Link href={`/contact?topic=order&order=${encodeURIComponent(order.order_number)}`} className="text-forest link-underline">
             Need help with this order?

@@ -2315,6 +2315,292 @@ browser:
 - a contact message arrives with its Reply-To;
 - the hidden field sends nothing.
 
+## WhatsApp
+
+WhatsApp for orders, through Meta's official **WhatsApp Cloud API** (no WhatsApp Web automation).
+Everything is **off** until switched on, and it can run first with a **mock provider** and in
+**dry run** (records what it would send, sends nothing). Built and tested locally, with a
+**testing mode** that only lets listed phones receive anything, and a separate
+[staging site](#whatsapp-staging-meta-test-number) for Meta's test number. Not yet verified with
+Meta (see [Verification status](#whatsapp-verification-status)).
+
+### What customers see
+
+- **Checkout:** an optional box, never pre-ticked: "Send me order confirmation and delivery updates
+  from Kharch n Save on WhatsApp at +92 3xx xxxxxxx. I can reply STOP anytime." The answer is saved
+  with the version of the wording shown (`checkout-v1`).
+- **Order page:** "Track order on WhatsApp" opens a chat with the shop's public number and a ready
+  message with the order number only ("Assalam-o-Alaikum! Mere order #KO-… ka status bata dein.
+  Shukriya."). Never the private order link, name, phone or address. The same updates switch can be
+  turned on or off here (`order-page-v1`).
+- **Product pages:** "Ask about this pair" and "Order on WhatsApp" (not when sold out), naming the
+  pair, EU size, condition, SKU and its public page.
+- **Help button** (Talk to us / Track my order / Place an order) on the home, shop and information
+  pages only. Never on the cart, checkout, order or product pages, so it can't cover them.
+- **Contact page:** the same three chat links.
+- **In the chat** (Roman Urdu): sending an order number gives its status, but only from the phone
+  number on the order. Any other number gets the same neutral answer, and lookups are limited to
+  10 per 10 minutes per number. It never says "out for delivery" (no courier feed confirms that).
+  STOP stops updates; START turns them back on.
+- **Website checkout** confirms each order immediately, even without WhatsApp. Opted-in
+  customers get a receipt without buttons. Within the 24-hour customer service window the
+  worker sends text. Otherwise it needs the approved utility template below. A missing
+  template skips the receipt and leaves the order confirmed. The admin confirmation
+  request switch applies only to pending orders.
+- **Confirming pending orders by button** (when switched on in `/admin/whatsapp`): customers who agreed to updates
+  get a confirmation request with **Confirm order / Request change / Talk to us**. The Confirm
+  button works once, for that order and number, for 24 hours, and stops working if the order
+  changes.
+
+### What staff see
+
+- **New-order alert** on a separate staff WhatsApp number: order number, source, the customer's
+  initial, city and phone ending, items, total, and an "Open order" link (needs an admin sign-in).
+  One alert per order. If WhatsApp can't send it, it falls back to the order email and says so
+  (a fallback is never shown as a WhatsApp success).
+- **Order page → WhatsApp panel:** the customer's answer (and STOP), the 24-hour window, the staff
+  alert's status, and **Send tracking on WhatsApp**. Before sending it shows the masked number, the
+  exact message, and why it can't be sent if it can't. A second click sends nothing more; **Resend
+  tracking** asks first and is recorded in the order history. Also **Copy tracking summary** and the
+  message log.
+- **Tracking details** can be saved or corrected without dispatching ("Save tracking details
+  (doesn't dispatch)"), and the Dispatch form takes a tracking link. Links must be https on a known
+  courier's site (`lib/whatsapp/tracking.ts`; add more with `WHATSAPP_TRACKING_HOSTS`).
+- **`/admin/whatsapp`:**
+  - **Inbox:** conversations, reply within the 24-hour window, take over (pauses automatic
+    replies), hand back, mark handled.
+  - **Drafts (assisted orders):** type SKUs and quantities, get a live quote, send it. The order
+    is placed only when the customer taps **Accept quote**, or when staff record that they clearly
+    accepted. It uses the checkout's own stock and price rules, and is marked "WhatsApp order".
+  - **Problems:** failed messages, and messages that "may or may not have arrived" (a timeout).
+    Check the chat, then mark it sent or send it again; nothing is resent on its own.
+  - **Settings:** ask customers to confirm, send tracking automatically when dispatched with
+    tracking (off by default; it shares one "already sent" record with the manual button), and
+    automatic replies. Also shows which environment settings are on and when the worker last ran.
+
+### How it works
+
+- Every message is a row in `whatsapp_outbox`, written in the same database transaction as the
+  thing that caused it (for example the owner alert with the order), with a unique key so it can
+  only exist once.
+- A worker (`/api/whatsapp/worker`, called every minute by `netlify/functions/whatsapp-worker.mts`
+  and right after checkout or a staff action) claims due messages one at a time and sends them.
+  Temporary failures are retried up to 8 times with growing, randomised delays. A timeout is marked
+  "uncertain" for staff instead of being resent.
+- Meta's webhook (`/api/whatsapp/webhook`): the signature (`X-Hub-Signature-256`, HMAC of the raw
+  body with the app secret) is checked in constant time. Events for another business account or
+  phone number are ignored. Each event is saved before it is processed, and Meta's repeats are
+  answered once. Delivery statuses only move forward (sent → delivered → read).
+- Logs carry no tokens, message text, phones or addresses. Message text is cleared after
+  `WHATSAPP_RETENTION_DAYS` (default 180).
+
+### Settings (Netlify environment)
+
+All server-only (never `NEXT_PUBLIC_`). The full list with comments is in `.env.example`.
+
+| Setting | What it does |
+| --- | --- |
+| `SUPPORT_WHATSAPP` | The **public** number customers chat with, digits only, e.g. `923001234567`. Used in chat links (`wa.me/…`). On staging: Meta's test number. **Not** `WHATSAPP_PHONE_NUMBER_ID` |
+| `WHATSAPP_CHAT_LINKS=true` | Chat links and the help button. Read when pages are built: **redeploy** after changing it |
+| `WHATSAPP_OWNER_ALERTS=true` | New-order alerts to `WHATSAPP_STAFF_RECIPIENT` (a different number) |
+| `WHATSAPP_CUSTOMER_MESSAGES=true` | The checkout box, confirmation requests, tracking messages |
+| `WHATSAPP_INBOUND=true` | Automatic replies to customers' messages |
+| `WHATSAPP_PROVIDER` | `mock` (default, pretends to send) or `cloud` (Meta) |
+| `WHATSAPP_DRY_RUN` | Anything but `false` (the default): record, send nothing |
+| `WHATSAPP_TEST_RECIPIENTS` | [Testing mode](#whatsapp-testing-mode): the only phones that can receive anything, digits with country code, comma-separated |
+| `WHATSAPP_ALLOW_ALL_RECIPIENTS` | `true` ends testing mode (anyone can receive). Live site only, after the go-live checks; **never** on staging |
+| `WHATSAPP_TEST_TEMPLATE`, `WHATSAPP_TEST_TEMPLATE_LOCALE` | Testing mode only: a template without variables (Meta's sample `hello_world`, `en_US`) sent instead of a business template that isn't approved yet |
+| `WHATSAPP_STAFF_RECIPIENT` | Staff phone for new-order alerts (not the shop's own number; in testing mode it must be a test recipient) |
+| `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_WABA_ID`, `WHATSAPP_APP_SECRET` | From Meta ([Meta setup](#meta-setup-step-by-step)) |
+| `WHATSAPP_PHONE_NUMBER_ID` | Meta's internal ID of the **sending** number (15–16 digits, WhatsApp → API Setup → "Phone number ID"). Not a phone number; customers never see it |
+| `WHATSAPP_WORKER_SECRET`, `WHATSAPP_VERIFY_TOKEN` | Made by `node scripts/whatsapp-worker-key.mjs` |
+| `WHATSAPP_TEMPLATE_OWNER_ALERT`, `_CONFIRMATION`, `_DISPATCH`, `WHATSAPP_TEMPLATE_LOCALE` | Approved template names and their language code (default `en`) |
+| `WHATSAPP_GRAPH_VERSION` | Graph API version, written like `v25.0`: use the one your app's API Setup page shows. Default `v26.0` |
+| `WHATSAPP_PUBLIC_ORIGIN` | Site address used in links inside messages. Default `https://kharchnsave.pk`; on staging the staging address |
+
+`/admin/whatsapp → Settings` lists any setting that is missing or wrong, by name, and shows the
+Graph API version and who can receive messages.
+
+### WhatsApp testing mode
+
+Unless `WHATSAPP_ALLOW_ALL_RECIPIENTS=true`, the site is in **testing mode**:
+
+- Only numbers in `WHATSAPP_TEST_RECIPIENTS` receive anything. It is checked twice: when the worker
+  prepares a message and again just before the request to Meta. An empty list sends nothing.
+- A message for anyone else is marked "Not sent: •••1234 isn't a test recipient" and never
+  retried. The owner alert falls back to the order email as usual; checkout is never affected.
+- `WHATSAPP_STAFF_RECIPIENT` must be in the list (Settings warns if it isn't).
+- Until the business templates are approved, `WHATSAPP_TEST_TEMPLATE` (Meta's `hello_world`) is
+  sent in their place when a template is needed (outside the 24-hour window), so you can see a
+  message arrive. Inside the window the real text is sent.
+- `/admin/whatsapp` says "testing mode: only N test phone(s) can receive messages" in its header.
+
+Meta's test number has its own limit: it only delivers to the phones (up to 5) added and verified
+under WhatsApp → API Setup → "To". Anything else fails with error 131030, which Problems explains.
+
+### Setup and rollout (owner)
+
+1. **Database:** apply `supabase/migrations/20261221120000_whatsapp.sql` (SQL Editor, as with
+   earlier migrations), then apply `supabase/migrations/20261222120000_website_order_receipts.sql` before deploying the website.
+2. **Worker secret:** run `node scripts/whatsapp-worker-key.mjs`. It writes
+   `WHATSAPP_WORKER_SECRET` and `WHATSAPP_VERIFY_TOKEN` to `.env.local` and prints an `insert into
+   private.whatsapp_gateway_keys …` statement. Run that statement in the SQL Editor.
+3. **Mock first:** in Netlify set `WHATSAPP_WORKER_SECRET`, `WHATSAPP_VERIFY_TOKEN`,
+   `SUPPORT_WHATSAPP`, `WHATSAPP_STAFF_RECIPIENT`, and the flags `WHATSAPP_OWNER_ALERTS`,
+   `WHATSAPP_CUSTOMER_MESSAGES`, `WHATSAPP_CHAT_LINKS` = `true`, leaving `WHATSAPP_PROVIDER` unset
+   (mock) and `WHATSAPP_DRY_RUN` unset (dry run). Deploy, place a test order: `/admin/whatsapp` and
+   the order's WhatsApp panel show what would have been sent ("Not sent" in dry run, "mock" with
+   the mock provider). The order email still arrives.
+4. **Meta:** follow [Meta setup](#meta-setup-step-by-step) with Meta's **test number** first.
+5. **Test numbers:** `WHATSAPP_PROVIDER=cloud`, `WHATSAPP_DRY_RUN=false`, Meta's test number ID,
+   and only your own phones as recipients. Check each item in [Verification status](#whatsapp-verification-status).
+6. **Live:** switch to the real number, turn on `WHATSAPP_INBOUND`, then in `/admin/whatsapp` the
+   confirmation requests and (optionally) automatic tracking.
+
+**Turning it off:** set the flags back to `false` (or remove them) and redeploy. Queued messages
+stay queued and are not sent.
+
+### WhatsApp staging (Meta test number)
+
+A separate copy of the shop for trying WhatsApp with Meta's **test number**. It never touches the
+live site, the live database or the shop's real WhatsApp number.
+
+**Why its own Netlify site:** Netlify runs scheduled functions (the every-minute worker) only on a
+site's published production deploy, never on branch deploys or deploy previews. So staging is a
+second Netlify site whose production branch is the development branch (`whatsapp-integration`),
+not a branch deploy of the live site.
+
+1. **Supabase:** create a new project (e.g. `kharchnsave-staging`). In its SQL Editor run every
+   file in `supabase/migrations/` in name order, then `supabase/setup/schedule_order_expiry.sql`
+   (after enabling `pg_cron`). Load synthetic products only (`supabase/seeds/dev_catalogue_fixtures.sql`
+   is fine here). Create your admin user and run `grant_admin_TEMPLATE.sql` as in
+   [Admin area](#admin-area). Never copy customers from the live project.
+2. **Keys on your computer:** copy `.env.staging.example` to `.env.staging.local` (git-ignored)
+   and fill it in there; never in chat, Git or screenshots. Then:
+   - `node scripts/checkout-gateway-key.mjs --env-file .env.staging.local` and run the SQL it
+     prints in the **staging** project;
+   - `node scripts/whatsapp-worker-key.mjs --env-file .env.staging.local` and run the SQL it
+     prints in the **staging** project.
+3. **Netlify:** Add new project → Import an existing project → the same GitHub repository →
+   branch to deploy `whatsapp-integration`, name `kharchnsave-staging`. Same build settings as the
+   live site. Under Project configuration → Environment variables add every line of
+   `.env.staging.local` except `STAGING_SITE_URL`; for the tokens and secrets tick
+   "Contains secret values". Deploy. The live site isn't affected: it keeps deploying `main`.
+4. **Meta webhook** (App Dashboard → your app → WhatsApp → Configuration → Webhook → Edit):
+   - Callback URL: `https://kharchnsave-staging.netlify.app/api/whatsapp/webhook`
+   - Verify token: the `WHATSAPP_VERIFY_TOKEN` from `.env.staging.local`
+   - **Verify and save**, then Webhook fields → Manage → subscribe **messages** (it carries both
+     incoming messages and delivery statuses).
+   - The business account must also subscribe the app:
+     `node scripts/whatsapp-staging-check.mjs --subscribe` does it once.
+5. **Check:** `node scripts/whatsapp-staging-check.mjs` (reads `.env.staging.local`; prints ✓/!/✗,
+   never a secret). It checks the token, phone number ID and business account, that
+   `SUPPORT_WHATSAPP` is the sending number, the app subscription, each template's approval,
+   language, variables and buttons, the webhook (Meta's verification request, wrong token refused,
+   unsigned and forged posts refused, a correctly signed post accepted), the worker (refused without
+   its secret; ran in the last 150 seconds, so the schedule works) and that no secret appears in
+   the pages or their scripts. `--run-worker` also runs the worker once.
+6. **First messages:** keep `WHATSAPP_DRY_RUN=true`, place an order on staging with a test phone
+   and look at `/admin/whatsapp`. Then set `WHATSAPP_DRY_RUN=false`, redeploy, and try again: the
+   staff phone gets the alert (or `hello_world` outside the 24-hour window). Message the test
+   number from a test phone first to open the window and see the real texts.
+
+If incoming messages don't reach staging while the app is in Development mode, check the webhook
+fields and the subscription first (the check script shows both); Meta's own "Test" button sends a
+sample to the callback URL.
+
+**Limit:** WhatsApp usernames (2026) let people message without sharing their number; such
+messages arrive without a phone number. They are logged as "without a phone number" and not
+answered automatically: reply in WhatsApp.
+
+### Meta setup (step by step)
+
+The full beginner walkthrough (Business Manager, the app, test number, permanent token, webhook,
+templates, coexistence with the WhatsApp Business app, costs) is the owner guide handed over with
+this feature. The values the site needs:
+
+| From Meta | Netlify setting |
+| --- | --- |
+| System user's permanent token (permissions `whatsapp_business_messaging`, `whatsapp_business_management`) | `WHATSAPP_ACCESS_TOKEN` |
+| WhatsApp → API Setup → Phone number ID | `WHATSAPP_PHONE_NUMBER_ID` |
+| WhatsApp → API Setup → WhatsApp Business Account ID | `WHATSAPP_WABA_ID` |
+| App settings → Basic → App secret | `WHATSAPP_APP_SECRET` |
+| Webhook callback URL | `https://kharchnsave.pk/api/whatsapp/webhook` (field: `messages`) |
+| Webhook verify token | the `WHATSAPP_VERIFY_TOKEN` you set |
+
+**Templates** (WhatsApp Manager → Message templates → Create; category **Utility**, language
+**English** (`en`, or set `WHATSAPP_TEMPLATE_LOCALE`), variable type **Number**). Create them in the
+business account whose number sends them: the test account for staging, the real one later.
+Meta asks for a sample value for each variable; a variable may not start or end the text.
+`node scripts/whatsapp-staging-check.mjs` confirms the number of variables and the buttons.
+
+- `kns_owner_new_order`:
+  ```
+  New COD order #{{1}} from {{2}}.
+  Customer: {{3}}
+  Items: {{4}}
+  Total: {{5}}
+  Status: {{6}}. Open the order for details.
+  ```
+  Samples: `{{1}}` KO-100123, `{{2}}` Website, `{{3}}` A. · Lahore · •••4567, `{{4}}`
+  2 items: 1× Nike Air Max EU 42; 1× Adidas Samba EU 40, `{{5}}` Rs. 9,300, `{{6}}` Confirmed.
+  Button: Call to action → **Visit website**, text "Open order", URL type **Dynamic**,
+  `https://kharchnsave.pk/admin/orders/{{1}}` (staging test account:
+  `https://kharchnsave-staging.netlify.app/admin/orders/{{1}}`); sample
+  `3f2b8c1e-5a4d-4e6f-9b7a-1c2d3e4f5a6b` (the site fills in the order's id).
+- `kns_order_receipt` (set `WHATSAPP_TEMPLATE_RECEIPT=kns_order_receipt` after approval, no buttons):
+  ```
+  Assalam-o-Alaikum {{1}}! Your Kharch n Save order #{{2}} is confirmed. Total: {{3}} payable on delivery.
+  ```
+  Samples: `{{1}}` Ayesha, `{{2}}` KO-100123, `{{3}}` Rs. 9,300.
+- `kns_order_confirmation`:
+  ```
+  Assalam-o-Alaikum {{1}}! We received your Kharch n Save order #{{2}} ({{3}}, cash on delivery). Please confirm it so we can prepare it for dispatch.
+  ```
+  Samples: `{{1}}` Ayesha, `{{2}}` KO-100123, `{{3}}` Rs. 9,300.
+  Quick-reply buttons (Custom), in this order: **Confirm order**, **Request change**,
+  **Talk to us**. The site attaches the meaning of each tap when it sends.
+- `kns_order_dispatched`:
+  ```
+  Your Kharch n Save order #{{1}} is on its way with {{2}}. Tracking ID: {{3}}. Track it here: {{4}}. Reply here if you need help.
+  ```
+  Samples: `{{1}}` KO-100123, `{{2}}` TCS, `{{3}}` 779012345678, `{{4}}`
+  https://www.tcsexpress.com/track/779012345678. No buttons.
+
+### Rollback
+
+1. Turn the flags off, then redeploy the website version from before WhatsApp.
+2. Run `supabase/setup/whatsapp_rollback.sql` in the SQL Editor (export
+   `public.whatsapp_consent_events` first if you want to keep the consent records). It removes every
+   WhatsApp table, function and trigger and restores `admin_confirm_order` and `admin_dispatch_order`
+   exactly as before. It keeps `orders.source`, `orders.tracking_url` and the order-history kinds
+   `tracking_updated` / `whatsapp`, which are harmless; an optional block at the end removes them
+   if no history uses them. `db-tests/whatsapp-rollback.test.ts` checks the result matches a
+   database that never had WhatsApp.
+
+### Tests
+
+- `npx vitest run lib/whatsapp`: config, links, signatures, webhook parsing, messages, the Graph
+  request and error classes, and the worker (retries, uncertain sends, fallbacks) against a fake
+  database.
+- `npm run test:db`: `db-tests/whatsapp.test.ts` (alerts written with the order, preferences,
+  permissions and row security, simultaneous workers, retries, statuses, STOP, lookups and their
+  limit, button confirmation, tracking, assisted orders, webhook events, purging) and
+  `db-tests/whatsapp-rollback.test.ts`.
+- `E2E_SPECS=e2e/whatsapp-local.spec.ts node scripts/e2e-checkout-local.mjs`: the real pages,
+  webhook and worker in a browser, sending to a local stand-in for Meta's Graph API (nothing leaves
+  the machine).
+
+### WhatsApp verification status
+
+Verified locally (2026-12-21, mock provider and a local Graph API stand-in): everything listed
+under Tests, including testing mode (unlisted phones never receive), checkout and the order email
+while WhatsApp is down (the alert is retried), the staging check script, and that no secret ends up
+in the browser files. **Not yet verified, needs Meta:** template approval, real delivery to test numbers,
+the real webhook (Meta's verification request, signatures, retries), statuses from real phones,
+coexistence with the WhatsApp Business app, and costs. Don't treat any of it as working in
+production until it has been checked on Meta's test number and your own phones.
+
 ## Enabling online payments
 
 Only cash on delivery is built. Card or wallet payments (for example JazzCash or

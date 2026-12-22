@@ -16,6 +16,8 @@ import {
   type OrderTab,
 } from "@/lib/admin/orders";
 import { getAdminPageClient } from "@/lib/auth/admin";
+import { getWhatsAppHealth, whatsappWarnings } from "@/lib/admin/whatsapp";
+import { getWhatsAppConfig } from "@/lib/whatsapp/config";
 import { formatPrice } from "@/lib/format";
 
 export const metadata: Metadata = {
@@ -41,14 +43,20 @@ async function Orders({ searchParams }: Pick<PageProps<"/admin/orders">, "search
 
   // Reading only: rendering never changes anything. If expired holds are
   // waiting, the banner offers a button (a POST) to release them now.
-  const [health, orders] = await Promise.all([
+  const whatsapp = getWhatsAppConfig();
+  const whatsappOn = whatsapp.ownerAlerts || whatsapp.customerMessages || whatsapp.inbound;
+  const [health, orders, waHealth] = await Promise.all([
     getOrderHealth(supabase),
     listOrders(supabase, tab).catch((error: Error) => {
       console.error("[admin]", error.message);
       return null;
     }),
+    whatsappOn ? getWhatsAppHealth(supabase) : Promise.resolve(null),
   ]);
-  const warnings = healthWarnings(health, getCheckoutConfig().problems, getCheckoutConfig().turnstileTestingKeys);
+  const warnings = [
+    ...healthWarnings(health, getCheckoutConfig().problems, getCheckoutConfig().turnstileTestingKeys),
+    ...whatsappWarnings(waHealth, whatsapp),
+  ];
 
   return (
     <>

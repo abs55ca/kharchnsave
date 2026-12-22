@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { getWhatsAppConfig, publicWhatsApp } from "@/lib/whatsapp/config";
+import { HELP_DRAFTS, whatsappLink } from "@/lib/whatsapp/links";
 import { ContactForm } from "@/components/contact/contact-form";
 import { PageHeader } from "@/components/layout/page-header";
 import { getCheckoutConfig } from "@/lib/checkout/config";
@@ -20,6 +22,15 @@ const QUICK_LINKS = [
 ];
 
 export default function ContactPage({ searchParams }: PageProps<"/contact">) {
+  // The shop's public WhatsApp number (WHATSAPP_CHAT_LINKS + SUPPORT_WHATSAPP); nothing when off.
+  const chat = publicWhatsApp(getWhatsAppConfig()).chatDigits;
+  const whatsapp = chat
+    ? [
+        { label: "Talk to us", href: whatsappLink(chat, HELP_DRAFTS.talk)! },
+        { label: "Track my order", href: whatsappLink(chat, HELP_DRAFTS.track)! },
+        { label: "Place an order", href: whatsappLink(chat, HELP_DRAFTS.order)! },
+      ]
+    : [];
   return (
     <div className="container-page py-6 md:py-8">
       <PageHeader
@@ -33,6 +44,20 @@ export default function ContactPage({ searchParams }: PageProps<"/contact">) {
           </Suspense>
         </div>
         <aside aria-labelledby="quick-heading" className="rounded-lg bg-cream p-5">
+          {whatsapp.length ? (
+            <div className="mb-6" data-testid="contact-whatsapp">
+              <h2 className="text-base font-bold">On WhatsApp</h2>
+              <ul className="mt-3 flex flex-wrap gap-2">
+                {whatsapp.map((w) => (
+                  <li key={w.label}>
+                    <a href={w.href} target="_blank" rel="noopener noreferrer" className="btn btn-outline h-10 bg-white text-sm">
+                      {w.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           <h2 id="quick-heading" className="text-base font-bold">Quick answers</h2>
           <ul className="mt-3 space-y-4 text-sm">
             {QUICK_LINKS.map((l) => (

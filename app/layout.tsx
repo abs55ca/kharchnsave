@@ -5,6 +5,8 @@ import { CartProvider } from "@/components/cart/cart-provider";
 import { AnnouncementBar, SiteHeader } from "@/components/layout/site-header";
 import { SiteChrome } from "@/components/layout/site-chrome";
 import { SiteFooter } from "@/components/layout/site-footer";
+import { WhatsAppHelpButton } from "@/components/whatsapp/help-button";
+import { getWhatsAppConfig, publicWhatsApp } from "@/lib/whatsapp/config";
 import { SITE_ORIGIN } from "@/lib/links";
 import { SITE } from "@/lib/site";
 import "./globals.css";
@@ -63,6 +65,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <SiteFooter />
           </SiteChrome>
           <CartDrawer />
+          <WhatsAppHelpButton digits={publicWhatsApp(getWhatsAppConfig()).chatDigits} />
         </CartProvider>
       </body>
     </html>

@@ -107,7 +107,7 @@ test("a successful order: stock held once, and the private order page", async ({
   await placeButton(page).click();
 
   await expect(page).toHaveURL(new RegExp(`/order#k=${key}$`));
-  await expect(page.getByRole("heading", { name: "Waiting for us to confirm" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Confirmed" })).toBeVisible();
   await expect(page.getByText(/ending 567/)).toBeVisible();
   await expect(page.locator("main")).not.toContainText("Model Town");
   expect(await ordersFor(key!)).toHaveLength(1);
@@ -191,7 +191,7 @@ test("response lost after the order commits: retrying and refreshing never order
   await page.reload();
   // The earlier attempt is found on load and the customer is taken to the order.
   await expect(page).toHaveURL(new RegExp(`/order#k=${key2}$`));
-  await expect(page.getByRole("heading", { name: "Waiting for us to confirm" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Confirmed" })).toBeVisible();
   expect(await ordersFor(key2!)).toHaveLength(1);
   expect(await stock(b.sku)).toEqual({ stock: 4, reserved: 1 });
 });

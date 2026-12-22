@@ -10,6 +10,7 @@ import { fullName } from "@/lib/catalog/product-utils";
 import {
   cartDigest,
   FIELD_LIMITS,
+  normalizePakistanMobile,
   orderLinesFromCart,
   validateCustomer,
   type CustomerErrors,
@@ -24,6 +25,7 @@ import {
   writeAttempt,
   type CheckoutAttempt,
 } from "@/lib/checkout/request-key";
+import { consentText, displayPakistanMobile } from "@/lib/whatsapp/consent";
 import type { SubmitResult } from "@/lib/checkout/submit";
 import type { CustomerOrderView, Quote, QuoteLine } from "@/lib/checkout/types";
 import { formatPrice } from "@/lib/format";
@@ -52,7 +54,7 @@ const MESSAGES: Partial<Record<SubmitResult["status"], string>> = {
   bad_request: "Something in this order couldn’t be read. Reload the page and try again.",
   quote_changed: "Something changed since you opened checkout. Check the updated order below, then place it again.",
   phone_limit:
-    "There are already orders waiting for confirmation on this phone number. We’ll contact you about them before you order again.",
+    "You’ve reached the order limit for this phone number. Please contact us if you need help.",
   rate_limited: "Too many attempts from this connection. Please wait a few minutes and try again.",
   busy: "We’re receiving a lot of orders right now. Nothing was ordered yet: please try again in a minute.",
   verify_again: "The security check expired. Complete it again, then place your order.",
@@ -68,7 +70,7 @@ const MESSAGES: Partial<Record<SubmitResult["status"], string>> = {
 type Settled = { kind: "placed"; order: CustomerOrderView; key: string } | null;
 
 /** The checkout, once the saved cart has been read on this device. */
-export function CheckoutForm({ siteKey }: { siteKey: string }) {
+export function CheckoutForm({ siteKey, whatsappUpdates = false }: { siteKey: string; whatsappUpdates?: boolean }) {
   const { lines, hydrated } = useCart();
   if (!hydrated) return <CheckoutSkeleton />;
   if (lines.length === 0) {
@@ -82,10 +84,10 @@ export function CheckoutForm({ siteKey }: { siteKey: string }) {
       </div>
     );
   }
-  return <CheckoutFlow siteKey={siteKey} />;
+  return <CheckoutFlow siteKey={siteKey} whatsappUpdates={whatsappUpdates} />;
 }
 
-function CheckoutFlow({ siteKey }: { siteKey: string }) {
+function CheckoutFlow({ siteKey, whatsappUpdates }: { siteKey: string; whatsappUpdates: boolean }) {
   const router = useRouter();
   const { lines } = useCart();
   const orderLines = useMemo(() => orderLinesFromCart(lines), [lines]);
@@ -109,6 +111,8 @@ function CheckoutFlow({ siteKey }: { siteKey: string }) {
   // The referral code as typed, and the one applied to the quote (normalised).
   const [codeInput, setCodeInput] = useState("");
   const [appliedCode, setAppliedCode] = useState<string | null>(null);
+  // WhatsApp order updates: optional, unchecked until the customer ticks it.
+  const [waUpdates, setWaUpdates] = useState(false);
 
   // A key never sent is simply replaced when the cart changes.
   if (attempt.state === "draft" && attempt.cart !== digest) setAttempt(attemptForCart(attempt, digest));
@@ -260,6 +264,7 @@ function CheckoutFlow({ siteKey }: { siteKey: string }) {
           turnstileToken: token,
           referralCode: appliedCode,
           discountPaisa: appliedCode ? quote.discount_paisa : 0,
+          ...(whatsappUpdates ? { whatsappUpdates: waUpdates } : {}),
         });
       } catch {
         result = { status: "unknown" };
@@ -313,11 +318,18 @@ function CheckoutFlow({ siteKey }: { siteKey: string }) {
             value={fields.name} onChange={(e) => update("name", e.target.value)} aria-invalid={!!errors.name}
             aria-describedby={errors.name ? "name-error" : undefined} />
         </Field>
-        <Field id="phone" label="Mobile number" hint="We’ll call or WhatsApp this number to confirm your order." error={errors.phone}>
+        <Field id="phone" label="Mobile number" hint="Use a number we can reach for delivery." error={errors.phone}>
           <input id="phone" type="tel" inputMode="tel" className={`${INPUT} h-11`} autoComplete="tel" maxLength={20}
             placeholder="0300 1234567" value={fields.phone} onChange={(e) => update("phone", e.target.value)}
             aria-invalid={!!errors.phone} aria-describedby={errors.phone ? "phone-error" : "phone-hint"} />
         </Field>
+        {whatsappUpdates ? (
+          <label className="-mt-2 flex items-start gap-3 rounded-md border border-line p-3 text-sm leading-relaxed">
+            <input type="checkbox" name="whatsapp-updates" className="mt-1 size-4 shrink-0 accent-forest" checked={waUpdates}
+              onChange={(e) => setWaUpdates(e.target.checked)} />
+            <span>{consentText(displayPakistanMobile(normalizePakistanMobile(fields.phone)) ?? "the number above")}</span>
+          </label>
+        ) : null}
         <Field id="city" label="City" error={errors.city}>
           <input id="city" className={`${INPUT} h-11`} autoComplete="address-level2" maxLength={FIELD_LIMITS.city.max}
             value={fields.city}
@@ -344,8 +356,7 @@ function CheckoutFlow({ siteKey }: { siteKey: string }) {
         <div className="rounded-lg bg-cream p-4 text-sm leading-relaxed">
           <p className="font-semibold">Pay cash on delivery</p>
           <p className="mt-1 text-ink/85">
-            You pay the courier when your order arrives. We confirm every order by phone or WhatsApp before it’s
-            dispatched; your items are held for you until then.
+            Your order is confirmed as soon as you place it. Pay the courier when it arrives.
           </p>
         </div>
 

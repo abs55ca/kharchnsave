@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
+import { PairWhatsApp } from "@/components/whatsapp/pair-whatsapp";
 import { useCart } from "@/components/cart/cart-provider";
 import { isOnSale } from "@/lib/catalog/pricing";
 import { formatPrice } from "@/lib/format";
@@ -17,7 +18,10 @@ function stockMessage(variant: ProductVariant | undefined, oneOff: boolean) {
   return { text: `In stock in EU ${variant.size}`, tone: "text-forest" };
 }
 
-export function PurchasePanel({ product }: { product: Product }) {
+export function PurchasePanel({ product, whatsapp = null }: {
+  product: Product;
+  whatsapp?: { digits: string; url: string; condition: string } | null;
+}) {
   const { lines, add, openCart } = useCart();
   const oneOff = product.status === "preloved";
   const single = product.variants.length === 1 ? product.variants[0] : undefined;
@@ -159,6 +163,19 @@ export function PurchasePanel({ product }: { product: Product }) {
           <p id={errorId} role="alert" className="text-sm font-medium text-danger">
             {error}
           </p>
+        ) : null}
+        {whatsapp ? (
+          <PairWhatsApp
+            digits={whatsapp.digits}
+            soldOut={soldOut || selected?.stock === 0}
+            pair={{
+              name: fullName(product),
+              sizeEu: (selected ?? single)?.size ?? null,
+              condition: whatsapp.condition,
+              sku: (selected ?? single)?.sku ?? null,
+              url: whatsapp.url,
+            }}
+          />
         ) : null}
         {!oneOff && !soldOut ? (
           <p className="text-xs text-muted">

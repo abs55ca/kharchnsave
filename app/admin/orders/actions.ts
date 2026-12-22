@@ -1,11 +1,15 @@
 "use server";
 
 import { refresh, updateTag } from "next/cache";
+import { after } from "next/server";
 import { describeOrderError } from "@/lib/admin/orders";
 import { getAdminClient } from "@/lib/auth/admin";
 import { CATALOGUE_TAG } from "@/lib/catalog/supabase-catalog";
 import { UUID_PATTERN } from "@/lib/catalog/photos";
 import { rupeesToPaisa } from "@/lib/admin/product-input";
+import { getWhatsAppConfig, workerEnabled } from "@/lib/whatsapp/config";
+import { kickWhatsAppWorker } from "@/lib/whatsapp/runtime";
+import { checkTrackingUrl } from "@/lib/whatsapp/tracking";
 
 /*
  * Admin order actions. Each is a public endpoint, so each checks for a
@@ -50,12 +54,36 @@ export async function orderAction(_previous: OrderActionState, formData: FormDat
     case "cancel":
       call = supabase.rpc("admin_cancel_order", { ...base, p_reason: text(formData, "reason"), p_note: note });
       break;
-    case "dispatch":
+    case "dispatch": {
+      const url = checkTrackingUrl(text(formData, "trackingUrl"));
+      if (!url.ok) return { ok: false, message: url.reason };
       call = supabase.rpc("admin_dispatch_order", {
         ...base,
         p_courier: text(formData, "courier"),
         p_tracking_number: text(formData, "tracking") || null,
         p_note: note,
+        p_tracking_url: url.url,
+      });
+      break;
+    }
+    // Tracking details only: never changes the order's status (saving tracking doesn't dispatch).
+    case "tracking": {
+      const url = checkTrackingUrl(text(formData, "trackingUrl"));
+      if (!url.ok) return { ok: false, message: url.reason };
+      call = supabase.rpc("admin_update_tracking", {
+        ...base,
+        p_courier: text(formData, "courier"),
+        p_tracking_number: text(formData, "tracking"),
+        p_tracking_url: url.url,
+      });
+      break;
+    }
+    case "whatsapp_tracking":
+    case "whatsapp_tracking_resend":
+      call = supabase.rpc("admin_whatsapp_send_tracking", {
+        p_order_id: orderId,
+        p_request_id: requestId,
+        p_resend: action === "whatsapp_tracking_resend",
       });
       break;
     case "delivered":
@@ -105,7 +133,15 @@ export async function orderAction(_previous: OrderActionState, formData: FormDat
   if (STOCK_ACTIONS.has(action)) updateTag(CATALOGUE_TAG);
   else refresh();
 
-  const result = (data as { result?: string; released?: number } | null) ?? {};
+  const result = (data as { result?: string; released?: number; status?: string } | null) ?? {};
+  if (action === "whatsapp_tracking" || action === "whatsapp_tracking_resend") {
+    if (result.result === "queued" && workerEnabled(getWhatsAppConfig())) after(kickWhatsAppWorker);
+    if (result.result === "already") {
+      return { ok: true, message: "Already sent (or waiting to send) for these tracking details. Use Resend to send it again." };
+    }
+    if (result.result === "replayed") return { ok: true, message: "Already done." };
+    return { ok: true, message: "Queued: it goes out within a minute. Its status appears below." };
+  }
   if (action === "expire") return { ok: true, message: `Released ${result.released ?? 0} expired hold(s).` };
   if (result.result === "expired") return { ok: false, message: "Too late: this order’s hold had expired, so it was cancelled and its items released." };
   if (result.result === "replayed") return { ok: true, message: "Already done." };

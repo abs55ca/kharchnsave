@@ -43,6 +43,10 @@ export type AdminOrder = OrderListItem & {
   delivery_paisa: number;
   courier: string | null;
   tracking_number: string | null;
+  /** The courier's tracking page (https, a known courier). */
+  tracking_url: string | null;
+  /** Online orders: website checkout or a WhatsApp-assisted order. */
+  source: "website" | "whatsapp" | null;
   cancel_reason: string | null;
   collected_paisa: number | null;
   refunded_paisa: number | null;
@@ -174,6 +178,11 @@ const HINTS: Record<string, string> = {
   invalid_order: "Check the details you entered.",
   invalid_settings: "A setting has an invalid value.",
   in_store_unpublished: "Unpublished products can’t be sold in the shop until that is decided in Settings.",
+  invalid_tracking_url: "Use the courier’s https:// tracking link.",
+  not_dispatched: "Record the dispatch with a tracking number first.",
+  window_closed: "It’s more than 24 hours since the customer’s last WhatsApp message, so only an approved template can reach them.",
+  invalid_message: "Write a message (up to 4000 characters).",
+  invalid_phone: "Enter a Pakistani mobile number.",
 };
 
 /** A message an admin can act on (never raw SQL). */

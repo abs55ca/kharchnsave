@@ -5,6 +5,7 @@ import { CheckoutHandoff } from "@/components/cart/checkout-handoff";
 import { CheckoutForm } from "@/components/checkout/checkout-form";
 import { CheckoutSkeleton } from "@/components/checkout/checkout-skeleton";
 import { getCheckoutConfig } from "@/lib/checkout/config";
+import { getWhatsAppConfig, publicWhatsApp } from "@/lib/whatsapp/config";
 
 export const metadata: Metadata = {
   title: "Checkout",
@@ -29,5 +30,5 @@ async function Checkout() {
   await connection();
   const config = getCheckoutConfig();
   if (!config.enabled || !config.turnstileSiteKey) return <CheckoutHandoff />;
-  return <CheckoutForm siteKey={config.turnstileSiteKey} />;
+  return <CheckoutForm siteKey={config.turnstileSiteKey} whatsappUpdates={publicWhatsApp(getWhatsAppConfig()).customerUpdates} />;
 }

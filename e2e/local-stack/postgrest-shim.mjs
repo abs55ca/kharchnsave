@@ -46,6 +46,10 @@
 //   POST   /storage/v1/object/list/product-photos { prefix }   verified admins
 // Not Storage itself: no other buckets, signed URLs, transforms or quotas.
 //
+// WhatsApp admin reads (as the caller, so row security decides what comes back):
+//   GET  /rest/v1/whatsapp_<table>?select=*&…   filters eq, in, gte, not.is.null
+//        and or=(…) with nested and(…), order=<col>.asc|desc, limit
+//
 // Anything else is answered 404. Listens on 127.0.0.1 only.
 
 import http from "node:http";
@@ -93,6 +97,56 @@ function verifyToken(secret, token) {
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
   const claims = JSON.parse(Buffer.from(payload, "base64url").toString());
   return claims.exp > Date.now() / 1000 && claims.role === "authenticated" ? claims : null;
+}
+
+const unsupported = (what) => Object.assign(new Error(`unsupported filter ${what}`), { code: "PGRST100" });
+
+// One PostgREST filter (column=op.value) as SQL with its value as a parameter.
+function condition(column, filter, params) {
+  if (!/^[a-z_]+$/.test(column)) throw unsupported(column);
+  const m = /^(eq|gte|in|not\.is|is)\.(.*)$/.exec(filter);
+  if (!m) throw unsupported(filter);
+  const [, op, value] = m;
+  if (op === "not.is" || op === "is") {
+    if (value !== "null") throw unsupported(filter);
+    return `"${column}" is ${op === "not.is" ? "not " : ""}null`;
+  }
+  if (op === "in") {
+    const list = /^\((.*)\)$/.exec(value);
+    if (!list) throw unsupported(filter);
+    params.push(list[1].split(",").map((v) => v.replace(/^"|"$/g, "")));
+    return `"${column}"::text = any($${params.length}::text[])`;
+  }
+  params.push(value);
+  return `"${column}" ${op === "eq" ? "=" : ">="} $${params.length}`;
+}
+
+// Splits at commas that aren't inside parentheses.
+function splitTop(text) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "(") depth++;
+    else if (text[i] === ")") depth--;
+    else if (text[i] === "," && depth === 0) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
+// or(a.eq.1,and(b.eq.2,c.in.(x,y))) as SQL.
+function logicTree(text, params) {
+  const group = /^(or|and)\((.*)\)$/.exec(text);
+  if (group) {
+    return `(${splitTop(group[2]).map((part) => logicTree(part, params)).join(` ${group[1]} `)})`;
+  }
+  const dot = text.indexOf(".");
+  if (dot < 0) throw unsupported(text);
+  return condition(text.slice(0, dot), text.slice(dot + 1), params);
 }
 
 export async function startShim({ connection, port, authSecret = null, serviceKey = null }) {
@@ -316,6 +370,41 @@ export async function startShim({ connection, port, authSecret = null, serviceKe
         res.writeHead(200, { "content-type": "application/json", "content-range": `${offset}-${offset + Math.max(body.length - 1, 0)}/${total}` });
         return res.end(JSON.stringify(body));
       }
+      if (req.method === "GET" && url.pathname === "/rest/v1/products" && url.searchParams.get("select") === "id") {
+        // The Print labels page (lib/admin/labels.ts listLabelProducts), as the caller: department,
+        // style (cs), new/pre-loved, status (eq or in), search words, newest added first, a limit, the count.
+        const params = [];
+        const where = [];
+        const add = (sql, value) => {
+          params.push(value);
+          where.push(sql.replace("?", `$${params.length}`));
+        };
+        const eq = (key) => /^eq\.([a-z-]+)$/.exec(url.searchParams.get(key) ?? "")?.[1];
+        if (eq("department")) add("p.department = ?", eq("department"));
+        if (eq("item_status")) add("p.item_status = ?", eq("item_status"));
+        if (eq("publication_status")) add("p.publication_status = ?", eq("publication_status"));
+        const statuses = /^in\.\(([a-z,]+)\)$/.exec(url.searchParams.get("publication_status") ?? "")?.[1];
+        if (statuses) add("p.publication_status = any(?::text[])", statuses.split(","));
+        const style = /^cs\.\{([a-z]+)\}$/.exec(url.searchParams.get("styles") ?? "")?.[1];
+        if (style) add("? = any(p.styles)", style);
+        for (const or of url.searchParams.getAll("or")) {
+          const word = /^\(name\.ilike\.%(.*?)%,/.exec(or)?.[1];
+          if (word === undefined) return send(res, 400, { code: "PGRST100", message: "unsupported filter", details: null, hint: null });
+          params.push(`%${word}%`);
+          const n = params.length;
+          where.push(`(p.name ilike $${n} or p.brand ilike $${n} or p.item_code ilike $${n} or p.slug ilike $${n} or p.colour ilike $${n})`);
+        }
+        if (url.searchParams.get("order") !== "created_at.desc,item_code.desc") {
+          return send(res, 400, { code: "PGRST100", message: "unsupported order", details: null, hint: null });
+        }
+        const filter = where.length ? `where ${where.join(" and ")}` : "";
+        const limit = Math.max(0, Number(url.searchParams.get("limit") ?? 1000) || 0);
+        const claims = callerClaims(req);
+        const { rows } = await as(claims, `select p.id from public.products p ${filter} order by p.created_at desc, p.item_code desc limit ${limit}`, params);
+        const total = (await as(claims, `select count(*)::int as n from public.products p ${filter}`, params)).rows[0].n;
+        res.writeHead(200, { "content-type": "application/json", "content-range": `0-${Math.max(rows.length - 1, 0)}/${total}` });
+        return res.end(JSON.stringify(rows));
+      }
       if (req.method === "GET" && url.pathname === "/rest/v1/products") {
         const { rows } = await as(null, CATALOGUE, []);
         return send(res, 200, rows[0].body);
@@ -357,6 +446,33 @@ export async function startShim({ connection, port, authSecret = null, serviceKe
               coalesce((select json_agg(row_to_json(e) order by e.id) from public.order_events e where e.order_id = o.id), '[]'::json) as order_events
             from public.orders o where o.id = $1
           ) x`, [filter[1]]);
+        return send(res, 200, rows[0].body);
+      }
+      const waTable = /^\/rest\/v1\/(whatsapp_[a-z_]+)$/.exec(url.pathname);
+      if (req.method === "GET" && waTable) {
+        const params = [];
+        const where = [];
+        let order = "";
+        let limit = "";
+        for (const [key, value] of url.searchParams) {
+          if (key === "select") {
+            if (value !== "*") throw Object.assign(new Error("unsupported select"), { code: "PGRST100" });
+          } else if (key === "order") {
+            const m = /^([a-z_]+)\.(asc|desc)$/.exec(value);
+            if (!m) throw Object.assign(new Error("unsupported order"), { code: "PGRST100" });
+            order = ` order by "${m[1]}" ${m[2]}`;
+          } else if (key === "limit") {
+            limit = ` limit ${Number.parseInt(value, 10) || 100}`;
+          } else if (key === "or") {
+            where.push(logicTree(`or${value}`, params));
+          } else {
+            where.push(condition(key, value, params));
+          }
+        }
+        const { rows } = await as(callerClaims(req), `
+          select coalesce(json_agg(row_to_json(x)), '[]'::json) as body from (
+            select * from public."${waTable[1]}"${where.length ? ` where ${where.join(" and ")}` : ""}${order}${limit}
+          ) x`, params);
         return send(res, 200, rows[0].body);
       }
       const rpc = /^\/rest\/v1\/rpc\/([a-z_][a-z0-9_]*)$/.exec(url.pathname);

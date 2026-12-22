@@ -5,13 +5,16 @@ import { headers } from "next/headers";
 import { after } from "next/server";
 import { clientBucket, clientIp } from "@/lib/checkout/client-ip";
 import { getCheckoutConfig } from "@/lib/checkout/config";
-import { logDbError, placeCodOrder, registerAttempt, resolveCheckout } from "@/lib/checkout/server";
+import { logDbError, placeWebsiteOrder, registerAttempt, resolveCheckout } from "@/lib/checkout/server";
 import { submitOrder, type SubmitInput, type SubmitResult } from "@/lib/checkout/submit";
 import { verifyTurnstile } from "@/lib/checkout/turnstile";
 import { CATALOGUE_TAG } from "@/lib/catalog/supabase-catalog";
 import { orderNotification } from "@/lib/email/order-email";
 import { getEmailConfig, sendEmail } from "@/lib/email/resend";
 import { SITE_ORIGIN } from "@/lib/links";
+import { getWhatsAppConfig, publicWhatsApp, workerEnabled } from "@/lib/whatsapp/config";
+import { CHECKOUT_CONSENT_VERSION } from "@/lib/whatsapp/consent";
+import { kickWhatsAppWorker } from "@/lib/whatsapp/runtime";
 
 /*
  * Places a cash-on-delivery order. A Server Action is a public endpoint, so
@@ -20,10 +23,13 @@ import { SITE_ORIGIN } from "@/lib/links";
  * rejects cross-site POSTs to actions (Origin check). Nothing personal is
  * logged; failures are logged by database error code only.
  */
-export async function placeOrder(input: SubmitInput): Promise<SubmitResult> {
+export async function placeOrder(input: SubmitInput & { whatsappUpdates?: unknown }): Promise<SubmitResult> {
   const config = getCheckoutConfig();
   const secret = config.gatewaySecret ?? "";
   const ip = clientIp(await headers(), config.clientIp);
+  const whatsapp = getWhatsAppConfig();
+  // The customer's answer, only when the opt-in was offered (unchecked by default).
+  const whatsappAnswer = publicWhatsApp(whatsapp).customerUpdates && typeof input.whatsappUpdates === "boolean" ? input.whatsappUpdates : null;
 
   return submitOrder(input, {
     enabled: config.enabled,
@@ -39,7 +45,7 @@ export async function placeOrder(input: SubmitInput): Promise<SubmitResult> {
         hostnames: config.turnstileHostnames,
         allowTestingKeys: config.turnstileTestingKeys,
       }),
-    place: (key, order) => placeCodOrder(secret, key, order),
+    place: (key, order) => placeWebsiteOrder(secret, key, order, whatsappAnswer, CHECKOUT_CONSENT_VERSION),
     onPlaced: (order, customer) => {
       // Stock changed: refresh the shop's cached catalogue in the background
       // (stale-while-revalidate), so a burst of orders can't slow pages down.
@@ -54,6 +60,8 @@ export async function placeOrder(input: SubmitInput): Promise<SubmitResult> {
           if (!sent.ok) console.error("[checkout] order email not sent:", sent.reason);
         });
       }
+      // The outbox is already committed. Delivery cannot delay checkout.
+      if (workerEnabled(whatsapp)) after(kickWhatsAppWorker);
     },
     logError: logDbError,
   });
