@@ -10,6 +10,7 @@ import { fullName } from "@/lib/catalog/product-utils";
 import {
   cartDigest,
   FIELD_LIMITS,
+  normalizePakistanMobile,
   orderLinesFromCart,
   validateCustomer,
   type CustomerErrors,
@@ -29,6 +30,7 @@ import type { CustomerOrderView, Quote, QuoteLine } from "@/lib/checkout/types";
 import { formatPrice } from "@/lib/format";
 import { useCart } from "@/components/cart/cart-provider";
 import { readSavedCity, saveCity } from "@/lib/checkout/delivery-view";
+import { consentText, displayPakistanMobile } from "@/lib/whatsapp/consent";
 import { CheckoutSkeleton, QuoteSkeleton } from "./checkout-skeleton";
 import { TurnstileWidget } from "./turnstile-widget";
 
@@ -69,7 +71,7 @@ const MESSAGES: Partial<Record<SubmitResult["status"], string>> = {
 type Settled = { kind: "placed"; order: CustomerOrderView; key: string } | null;
 
 /** The checkout, once the saved cart has been read on this device. */
-export function CheckoutForm({ siteKey }: { siteKey: string }) {
+export function CheckoutForm({ siteKey, whatsappUpdates = false }: { siteKey: string; whatsappUpdates?: boolean }) {
   const { lines, hydrated } = useCart();
   if (!hydrated) return <CheckoutSkeleton />;
   if (lines.length === 0) {
@@ -83,10 +85,10 @@ export function CheckoutForm({ siteKey }: { siteKey: string }) {
       </div>
     );
   }
-  return <CheckoutFlow siteKey={siteKey} />;
+  return <CheckoutFlow siteKey={siteKey} whatsappUpdates={whatsappUpdates} />;
 }
 
-function CheckoutFlow({ siteKey }: { siteKey: string }) {
+function CheckoutFlow({ siteKey, whatsappUpdates }: { siteKey: string; whatsappUpdates: boolean }) {
   const router = useRouter();
   const { lines } = useCart();
   const orderLines = useMemo(() => orderLinesFromCart(lines), [lines]);
@@ -110,6 +112,8 @@ function CheckoutFlow({ siteKey }: { siteKey: string }) {
   // The referral code as typed, and the one applied to the quote (normalised).
   const [codeInput, setCodeInput] = useState("");
   const [appliedCode, setAppliedCode] = useState<string | null>(null);
+  // WhatsApp order updates: optional, unchecked until the customer ticks it.
+  const [waUpdates, setWaUpdates] = useState(false);
 
   // A key never sent is simply replaced when the cart changes.
   if (attempt.state === "draft" && attempt.cart !== digest) setAttempt(attemptForCart(attempt, digest));
@@ -270,6 +274,7 @@ function CheckoutFlow({ siteKey }: { siteKey: string }) {
           turnstileToken: token,
           referralCode: appliedCode,
           discountPaisa: appliedCode ? quote.discount_paisa : 0,
+          ...(whatsappUpdates ? { whatsappUpdates: waUpdates } : {}),
         });
       } catch {
         result = { status: "unknown" };
@@ -328,6 +333,13 @@ function CheckoutFlow({ siteKey }: { siteKey: string }) {
             placeholder="0300 1234567" value={fields.phone} onChange={(e) => update("phone", e.target.value)}
             aria-invalid={!!errors.phone} aria-describedby={errors.phone ? "phone-error" : "phone-hint"} />
         </Field>
+        {whatsappUpdates ? (
+          <label className="-mt-2 flex items-start gap-3 rounded-md border border-line p-3 text-sm leading-relaxed">
+            <input type="checkbox" name="whatsapp-updates" className="mt-1 size-4 shrink-0 accent-forest" checked={waUpdates}
+              onChange={(e) => setWaUpdates(e.target.checked)} />
+            <span>{consentText(displayPakistanMobile(normalizePakistanMobile(fields.phone)) ?? "the number above")}</span>
+          </label>
+        ) : null}
         <Field id="city" label="City" error={errors.city}>
           <input id="city" className={`${INPUT} h-11`} autoComplete="address-level2" maxLength={FIELD_LIMITS.city.max}
             value={fields.city}

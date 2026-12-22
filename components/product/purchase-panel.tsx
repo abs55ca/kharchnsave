@@ -9,6 +9,7 @@ import { formatPrice } from "@/lib/format";
 import { fullName } from "@/lib/catalog/product-utils";
 import type { Product, ProductVariant } from "@/lib/catalog/types";
 import { sizeConversion, sizeGuideHref } from "@/lib/sizes";
+import { PairWhatsApp } from "@/components/whatsapp/pair-whatsapp";
 
 /** One factual stock line. */
 export function stockMessage(variant: ProductVariant | undefined, oneOff: boolean) {
@@ -25,8 +26,11 @@ export function PurchasePanel({
   product,
   lights = null,
   grade = null,
+  whatsapp = null,
 }: {
   product: Product;
+  /** "Ask about this pair" / "Order on WhatsApp": the public chat number, the page's public URL and the condition as shown. */
+  whatsapp?: { digits: string; url: string; condition: string } | null;
   /** Light-up soles as recorded (kids): shown by the size, never inferred. */
   lights?: Lights | null;
   /** Pre-loved: the grade and its definition, shown by the button. */
@@ -219,6 +223,19 @@ export function PurchasePanel({
               More kids&apos; shoes in EU {(selected ?? single)!.size}
             </Link>
           </p>
+        ) : null}
+        {whatsapp ? (
+          <PairWhatsApp
+            digits={whatsapp.digits}
+            soldOut={soldOut || selected?.stock === 0}
+            pair={{
+              name: fullName(product),
+              sizeEu: (selected ?? single)?.size ?? null,
+              condition: whatsapp.condition,
+              sku: (selected ?? single)?.sku ?? null,
+              url: whatsapp.url,
+            }}
+          />
         ) : null}
       </div>
       {showBar && !soldOut ? (

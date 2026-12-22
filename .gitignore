@@ -37,6 +37,7 @@ yarn-error.log*
 .env*
 # placeholder template, safe to commit
 !.env.example
+!.env.staging.example
 
 # vercel
 .vercel

@@ -6,9 +6,12 @@ import { AccessNotice } from "@/components/admin/access-notice";
 import { CommissionHoldForm } from "@/components/admin/agent-forms";
 import { AdminNav } from "@/components/admin/admin-nav";
 import { OrderActionForm } from "@/components/admin/order-action-form";
+import { OrderWhatsAppPanel } from "@/components/admin/order-whatsapp-panel";
 import { formatPercent } from "@/lib/agents/code";
 import { getOrderReferral, STATE_LABELS, type OrderReferral } from "@/lib/admin/agents";
 import { getOrder, type AdminOrder } from "@/lib/admin/orders";
+import { getOrderWhatsApp } from "@/lib/admin/whatsapp";
+import { getWhatsAppConfig } from "@/lib/whatsapp/config";
 import { getAdminPageClient } from "@/lib/auth/admin";
 import { UUID_PATTERN } from "@/lib/catalog/photos";
 import { ORDER_STATUS_LABELS, PAYMENT_STATUS_LABELS } from "@/lib/checkout/types";
@@ -40,10 +43,18 @@ async function Order({ params }: Pick<PageProps<"/admin/orders/[id]">, "params">
 
   let order: AdminOrder | null = null;
   let referral: OrderReferral | null = null;
+  let whatsapp: Awaited<ReturnType<typeof getOrderWhatsApp>> | null = null;
   let failed = false;
   if (UUID_PATTERN.test(id)) {
     try {
       [order, referral] = await Promise.all([getOrder(supabase, id), getOrderReferral(supabase, id)]);
+      // WhatsApp is extra: the order page works without it.
+      if (order?.channel === "online") {
+        whatsapp = await getOrderWhatsApp(supabase, id, order.customer_phone).catch((error: Error) => {
+          console.error("[admin]", error.message);
+          return null;
+        });
+      }
     } catch (error) {
       console.error("[admin]", (error as Error).message);
       failed = true;
@@ -61,13 +72,21 @@ async function Order({ params }: Pick<PageProps<"/admin/orders/[id]">, "params">
       ) : !order ? (
         <p className="mt-6 text-sm">Order not found.</p>
       ) : (
-        <OrderDetail order={order} referral={referral} />
+        <OrderDetail order={order} referral={referral} whatsapp={whatsapp} />
       )}
     </>
   );
 }
 
-function OrderDetail({ order, referral }: { order: AdminOrder; referral: OrderReferral | null }) {
+function OrderDetail({
+  order,
+  referral,
+  whatsapp,
+}: {
+  order: AdminOrder;
+  referral: OrderReferral | null;
+  whatsapp: Awaited<ReturnType<typeof getOrderWhatsApp>> | null;
+}) {
   // A fresh request id per form, per render: a double submit is applied once.
   const form = (action: string) => ({ action, orderId: order.id, version: order.version, requestId: randomUUID() });
   const phone = order.customer_phone;
@@ -79,7 +98,7 @@ function OrderDetail({ order, referral }: { order: AdminOrder; referral: OrderRe
         <header>
           <h1 className="text-2xl font-extrabold tracking-tight md:text-3xl">{order.order_number}</h1>
           <p className="mt-1 text-sm text-muted">
-            {order.channel === "in_store" ? "In-store sale" : "Online, cash on delivery"} · placed {dateTime.format(new Date(order.created_at))}
+            {order.channel === "in_store" ? "In-store sale" : order.source === "whatsapp" ? "WhatsApp order, cash on delivery" : "Online, cash on delivery"} · placed {dateTime.format(new Date(order.created_at))}
           </p>
           <p className="mt-2 text-sm">
             <span className="font-semibold">{ORDER_STATUS_LABELS[order.status]}</span> · Payment:{" "}
@@ -110,9 +129,21 @@ function OrderDetail({ order, referral }: { order: AdminOrder; referral: OrderRe
               <p className="mt-2">
                 Courier: {order.courier}
                 {order.tracking_number ? ` · ${order.tracking_number}` : ""}
+                {order.tracking_url ? (
+                  <>
+                    {" · "}
+                    <a className="font-semibold text-forest link-underline" href={order.tracking_url} target="_blank" rel="noopener noreferrer">
+                      Track
+                    </a>
+                  </>
+                ) : null}
               </p>
             ) : null}
           </section>
+        ) : null}
+
+        {order.channel === "online" && whatsapp ? (
+          <OrderWhatsAppPanel order={order} preference={whatsapp.preference} contact={whatsapp.contact} jobs={whatsapp.jobs} config={getWhatsAppConfig()} />
         ) : null}
 
         <section aria-labelledby="actions-heading" className="space-y-5">
@@ -133,10 +164,47 @@ function OrderDetail({ order, referral }: { order: AdminOrder; referral: OrderRe
                 </div>
                 <div>
                   <label className={LABEL} htmlFor="tracking">Tracking number</label>
-                  <input id="tracking" name="tracking" className={`${INPUT} h-10`} defaultValue="" maxLength={60} />
+                  <input id="tracking" name="tracking" className={`${INPUT} h-10`} defaultValue="" maxLength={60}
+                    placeholder={order.tracking_number ?? ""} />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className={LABEL} htmlFor="trackingUrl">Tracking link (optional)</label>
+                  <input id="trackingUrl" name="trackingUrl" type="url" inputMode="url" className={`${INPUT} h-10`} maxLength={300}
+                    placeholder="https://… (the courier’s tracking page)" />
                 </div>
               </div>
+              {order.tracking_number ? (
+                <p className="text-xs text-muted">Leave tracking empty to keep the saved {order.tracking_number}.</p>
+              ) : null}
             </OrderActionForm>
+          ) : null}
+
+          {order.status === "confirmed" || order.status === "dispatched" || order.status === "delivery_failed" ? (
+            <details className="rounded-md border border-line p-3">
+              <summary className="cursor-pointer text-sm font-semibold">
+                {order.tracking_number ? "Correct tracking details" : "Save tracking details (doesn’t dispatch)"}
+              </summary>
+              <div className="mt-3">
+                <OrderActionForm {...form("tracking")} submitLabel="Save tracking">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className={LABEL} htmlFor="t-courier">Courier</label>
+                      <input id="t-courier" name="courier" className={`${INPUT} h-10`} defaultValue={order.courier ?? "TCS"} required maxLength={60} />
+                    </div>
+                    <div>
+                      <label className={LABEL} htmlFor="t-tracking">Tracking number</label>
+                      <input id="t-tracking" name="tracking" className={`${INPUT} h-10`} defaultValue={order.tracking_number ?? ""} required maxLength={60} />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className={LABEL} htmlFor="t-url">Tracking link (optional)</label>
+                      <input id="t-url" name="trackingUrl" type="url" inputMode="url" className={`${INPUT} h-10`} maxLength={300}
+                        defaultValue={order.tracking_url ?? ""} placeholder="https://… (the courier’s tracking page)" />
+                    </div>
+                  </div>
+                  <p className="text-xs text-muted">The order’s status doesn’t change. Only https links to known couriers are accepted.</p>
+                </OrderActionForm>
+              </div>
+            </details>
           ) : null}
 
           {order.status === "dispatched" || order.status === "delivery_failed" ? (

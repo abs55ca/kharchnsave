@@ -12,6 +12,10 @@ import { CATALOGUE_TAG } from "@/lib/catalog/supabase-catalog";
 import { orderNotification } from "@/lib/email/order-email";
 import { getEmailConfig, sendEmail } from "@/lib/email/resend";
 import { SITE_ORIGIN } from "@/lib/links";
+import { getWhatsAppConfig, publicWhatsApp, workerEnabled } from "@/lib/whatsapp/config";
+import { CHECKOUT_CONSENT_VERSION } from "@/lib/whatsapp/consent";
+import { setOrderPreference } from "@/lib/whatsapp/preferences";
+import { kickWhatsAppWorker } from "@/lib/whatsapp/runtime";
 
 /*
  * Places a cash-on-delivery order. A Server Action is a public endpoint, so
@@ -20,10 +24,13 @@ import { SITE_ORIGIN } from "@/lib/links";
  * rejects cross-site POSTs to actions (Origin check). Nothing personal is
  * logged; failures are logged by database error code only.
  */
-export async function placeOrder(input: SubmitInput): Promise<SubmitResult> {
+export async function placeOrder(input: SubmitInput & { whatsappUpdates?: unknown }): Promise<SubmitResult> {
   const config = getCheckoutConfig();
   const secret = config.gatewaySecret ?? "";
   const ip = clientIp(await headers(), config.clientIp);
+  const whatsapp = getWhatsAppConfig();
+  // The customer's answer, only when the opt-in was offered (unchecked by default).
+  const whatsappAnswer = publicWhatsApp(whatsapp).customerUpdates && typeof input.whatsappUpdates === "boolean" ? input.whatsappUpdates : null;
 
   return submitOrder(input, {
     enabled: config.enabled,
@@ -53,6 +60,21 @@ export async function placeOrder(input: SubmitInput): Promise<SubmitResult> {
           const sent = await sendEmail(email, orderNotification(order, customer, process.env.URL ?? SITE_ORIGIN));
           if (!sent.ok) console.error("[checkout] order email not sent:", sent.reason);
         });
+      }
+      // WhatsApp: record the customer's answer (with the copy they saw), then
+      // let the worker send the owner alert (and a confirmation request the
+      // answer may have queued) now rather than at the next minute. The alert
+      // itself was queued with the order, in the same transaction.
+      const key = typeof input.key === "string" ? input.key : null;
+      const kick = workerEnabled(whatsapp);
+      if (key && whatsappAnswer !== null) {
+        after(async () => {
+          const saved = await setOrderPreference(secret, key, whatsappAnswer, CHECKOUT_CONSENT_VERSION, "checkout");
+          if (saved.error) console.error("[checkout] WhatsApp preference not saved:", saved.error.code || "no code");
+          if (kick) await kickWhatsAppWorker();
+        });
+      } else if (kick) {
+        after(kickWhatsAppWorker);
       }
     },
     logError: logDbError,

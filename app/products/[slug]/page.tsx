@@ -17,7 +17,9 @@ import { lightUpDisclosure, showsLightUpBadge } from "@/lib/catalog/light-up";
 import { isOnSale, saleBadgeText } from "@/lib/catalog/pricing";
 import { fullName, isInStock, sizeLabel } from "@/lib/catalog/product-utils";
 import { formatPrice } from "@/lib/format";
+import { SITE_ORIGIN } from "@/lib/links";
 import { sizeGuideHref } from "@/lib/sizes";
+import { getWhatsAppConfig, publicWhatsApp } from "@/lib/whatsapp/config";
 
 // Prerenders the products published at build time; others render on first
 // request. Cache Components needs at least one entry, so an empty catalogue
@@ -69,6 +71,8 @@ async function ProductDetails({ params }: Pick<PageProps<"/products/[slug]">, "p
   const section = sectionsOf(product)[0] ?? "men";
   const sizes = product.variants.map((v) => v.size);
   const sizeText = sizeLabel(product);
+  // Public chat number only (WHATSAPP_CHAT_LINKS + SUPPORT_WHATSAPP), read when the page is rendered.
+  const chatDigits = publicWhatsApp(getWhatsAppConfig()).chatDigits;
 
   // Exact-size alternatives: in the same section and size, never a nearby size.
   const LIMIT = 4;
@@ -163,6 +167,11 @@ async function ProductDetails({ params }: Pick<PageProps<"/products/[slug]">, "p
                   : null
               }
               grade={preloved ? { label: condition.label, summary: condition.summary, notes } : null}
+              whatsapp={
+                chatDigits
+                  ? { digits: chatDigits, url: `${SITE_ORIGIN}/products/${product.slug}`, condition: preloved ? `Pre-loved, ${condition.label}` : "New" }
+                  : null
+              }
             />
           </div>
 
