@@ -112,6 +112,17 @@ describe("configuration", () => {
     expect(c.problems).toEqual(["WHATSAPP_STAFF_RECIPIENT (must differ from the business number)"]);
   });
 
+  it("allows staff to receive alerts at the support number when the API sender is separate", () => {
+    const env = { WHATSAPP_OWNER_ALERTS: "true", SUPPORT_WHATSAPP: "923001234567", WHATSAPP_CHAT_LINKS: "true",
+      WHATSAPP_STAFF_RECIPIENT: "923001234567", WHATSAPP_SENDER_NUMBER: "15550100123",
+      WHATSAPP_WORKER_SECRET: "x".repeat(40), WHATSAPP_TEST_RECIPIENTS: "923001234567" };
+    const c = getWhatsAppConfig(env);
+    expect(c.problems).toEqual([]);
+    expect(publicWhatsApp(c).chatDigits).toBe("923001234567");
+    const invalid = getWhatsAppConfig({ ...env, WHATSAPP_SENDER_NUMBER: env.WHATSAPP_STAFF_RECIPIENT });
+    expect(invalid.problems).toContain("WHATSAPP_STAFF_RECIPIENT (must differ from the business number)");
+  });
+
   it("only a 127.0.0.1 stand-in can replace the Graph API", () => {
     expect(getWhatsAppConfig({ WHATSAPP_GRAPH_API_URL: "http://127.0.0.1:4010" }).graphBaseUrl).toBe("http://127.0.0.1:4010");
     expect(getWhatsAppConfig({ WHATSAPP_GRAPH_API_URL: "https://evil.example" }).graphBaseUrl).toBe("https://graph.facebook.com");

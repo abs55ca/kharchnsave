@@ -44,6 +44,7 @@
  *   WHATSAPP_TEST_TEMPLATE_LOCALE its language code (default en_US)
  *
  * Shop settings:
+ *   WHATSAPP_SENDER_NUMBER       actual API sender digits if different from SUPPORT_WHATSAPP
  *   WHATSAPP_STAFF_RECIPIENT     the staff phone for alerts, digits with country
  *                                code, e.g. 923001234567 (NOT the business number)
  *   WHATSAPP_WORKER_SECRET       long random string; its SHA-256 is registered in
@@ -126,6 +127,7 @@ export function getWhatsAppConfig(env: Record<string, string | undefined> = proc
   const provider: WhatsAppProviderName = env.WHATSAPP_PROVIDER?.trim().toLowerCase() === "cloud" ? "cloud" : "mock";
   const staffDigits = parseDigits(env.WHATSAPP_STAFF_RECIPIENT);
   const publicDigits = parseDigits(env.SUPPORT_WHATSAPP);
+  const senderDigits = parseDigits(env.WHATSAPP_SENDER_NUMBER) ?? publicDigits;
   const phoneNumberId = text(env.WHATSAPP_PHONE_NUMBER_ID);
   const wabaId = text(env.WHATSAPP_WABA_ID);
   const workerSecret = text(env.WHATSAPP_WORKER_SECRET);
@@ -199,7 +201,7 @@ export function getWhatsAppConfig(env: Record<string, string | undefined> = proc
     problems.push("WHATSAPP_STAFF_RECIPIENT (not in WHATSAPP_TEST_RECIPIENTS)");
   }
   if (config.ownerAlerts && !config.staffRecipient) problems.push("WHATSAPP_STAFF_RECIPIENT");
-  if (config.ownerAlerts && config.staffRecipient && publicDigits && config.staffRecipient === `+${publicDigits}`) {
+  if (config.ownerAlerts && config.staffRecipient && senderDigits && config.staffRecipient === `+${senderDigits}`) {
     problems.push("WHATSAPP_STAFF_RECIPIENT (must differ from the business number)");
   }
   return config;
