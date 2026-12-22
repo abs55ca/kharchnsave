@@ -42,8 +42,9 @@ export type EditableProduct = {
 /**
  * Longest side (pixels) of the admin previews, made on request from the
  * stored photo (app/admin/products/[id]/photos/[imageId]/route.ts): "thumb"
- * for the product list and the scan page (shown at 56–96 px), "preview" for
- * the editor (about 350 px). Both cover a 2x screen. "full" is the stored photo.
+ * for the product and label lists (shown at 56 px), "preview" for the editor
+ * (about 350 px) and the scan page (up to about 290 px). Both cover a 2x
+ * screen. "full" is the stored photo.
  */
 export const ADMIN_PREVIEW_SIZES = { thumb: 256, preview: 720 } as const;
 export type AdminPhotoSize = keyof typeof ADMIN_PREVIEW_SIZES | "full";
@@ -53,7 +54,7 @@ export function adminPhotoSrc(productId: string, imageId: string, size: AdminPho
   return size === "full" ? path : `${path}?size=${size}`;
 }
 
-type ProductRow = {
+export type ProductRow = {
   id: string;
   version: number;
   item_code: string;
@@ -106,14 +107,14 @@ type ProductRow = {
  * the direct column access is removed by 20261117120400_restrict_internal_columns.sql).
  * One call is one snapshot, so stock and inventory versions always match.
  */
-async function getProductRows(supabase: AdminSessionClient, ids: string[]): Promise<ProductRow[]> {
+export async function getProductRows(supabase: AdminSessionClient, ids: string[]): Promise<ProductRow[]> {
   if (ids.length === 0) return [];
   const { data, error } = await supabase.rpc("admin_get_products", { p_product_ids: ids }).abortSignal(readTimeout());
   if (error) throw new AdminDataError(`Couldn't load the product (${error.code || "no code"}).`, { cause: error });
   return (data ?? []) as ProductRow[];
 }
 
-function barcodeOf(embedded: ProductRow["product_variants"][number]["variant_barcodes"]) {
+export function barcodeOf(embedded: ProductRow["product_variants"][number]["variant_barcodes"]) {
   const row = Array.isArray(embedded) ? embedded[0] : embedded;
   return row?.barcode;
 }

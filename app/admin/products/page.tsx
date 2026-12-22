@@ -83,9 +83,14 @@ async function ProductList({ searchParams }: Pick<PageProps<"/admin/products">, 
             {q ? ` matching “${q}”` : ""}
           </p>
         </div>
-        <Link href="/admin/products/new" className="btn btn-forest">
-          Add product
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/admin/labels" className="btn btn-outline">
+            Print labels
+          </Link>
+          <Link href="/admin/products/new" className="btn btn-forest">
+            Add product
+          </Link>
+        </div>
       </div>
 
       {deleted ? (

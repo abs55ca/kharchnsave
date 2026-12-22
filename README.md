@@ -52,7 +52,7 @@ npm start          # serve the production build
 | `/admin/login`, `/admin/mfa`, `/admin` | Staff sign-in, two-step verification (authenticator app) and the admin dashboard (see [Admin area](#admin-area)) |
 | `/admin/products`, `/admin/products/new`, `/admin/products/[id]` | Product list (search, status filters, pages), create and edit screens, photos, publishing (see [Product management](#product-management)); **Sold outside the website** on the edit screen records a pair sold in person, on WhatsApp or Instagram as a paid in-store order and takes it out of stock (`admin_record_in_store_sale`) |
 | `/product-photos/[productId]/[file]` | Shoppers' view of uploaded product photos (published products only) |
-| `/admin/scan`, `/admin/products/[id]/labels` | In-store barcode lookup and label printing (see [Barcodes and labels](#barcodes-and-labels)) |
+| `/admin/scan`, `/admin/products/[id]/labels`, `/admin/labels` | In-store barcode lookup, and label printing for one product or many at once (see [Barcodes and labels](#barcodes-and-labels)) |
 | `/links`, `/qr` | Links page (Instagram, Facebook, shop) and the permanent merchandise QR address that redirects to it (see [Links page and merchandise QR code](#links-page-and-merchandise-qr-code)) |
 
 ### Code layout
@@ -73,7 +73,8 @@ lib/
                         messages (products.ts), photo checks and re-encoding (photos.ts),
                         barcode lookups (scan.ts)
   barcodes/             barcode format, check digit and scan-input clean-up (code.ts)
-  labels/               ZPL label generator for the Zebra printer (zpl.ts)
+  labels/               ZPL label generator for the Zebra printer (zpl.ts), several products
+                        in one file (batch.ts)
   links.ts              links page entries, the QR address and where /qr redirects
   qr/                   merchandise QR code generator (merch-qr.ts)
   brand/                the K mark's paths (k-mark.ts)
@@ -907,7 +908,7 @@ barcode and its readable ID underneath. **No brand, no shop branding and no pric
   preview), or its full product name when that's blank. The website always shows the full
   name. Every print and reprint (label page, Copy ZPL, Download .zpl) uses the same saved
   name; there's no one-off name any more, so a reprint matches the first print. A name
-  that doesn't fit is **never shortened**: the label page explains why and links to the
+  that doesn't fit is **never shortened** on this page (printing many at once shortens it, below): it explains why and links to the
   product, and the download route refuses it (409).
 - **Fit rule** (`lib/labels/name-fit.ts`): one line, at most **224 dots** of estimated
   printed width in the 228-dot name box (4 dots spare). Width is measured per character,
@@ -927,6 +928,35 @@ barcode and its readable ID underneath. **No brand, no shop branding and no pric
   Utilities** select the printer and either send the downloaded file to it, or open the
   window for communicating with the printer, paste the ZPL and send it. The browser never
   prints to the USB printer directly.
+
+#### Many products at once: `/admin/labels`
+
+**Labels** in the admin menu (or **Print labels** on the product list) prints several
+products in one file. Filter by **category** (Men, Women, Unisex, Kids), style, new or
+pre-loved, status (drafts and published by default) and search; the list is newest first,
+so an import batch stays together. Tick products one by one, **Shift**-click to tick a
+range, or **Select all shown** for a whole category. What's ticked stays ticked when the
+filters change (it's kept in `app/admin/labels/layout.tsx`), so shoes from several searches
+can go in one file. Then **Download .zpl** and send it with Zebra Setup Utilities as above.
+
+- **Which labels** (`lib/labels/batch.ts`): every size **on the shelf** (stock + pairs held
+  for an order): one per pre-loved pair, one per pair for new shoes (at most 100 a size).
+  Sold-out pairs and sizes get none unless **Include sold-out pairs** is ticked (then one
+  each). Each label is exactly the one-product page's label, with a `^FX` comment naming
+  the item code and size.
+- **Order:** as listed (newest first), sizes in order within a product.
+- **Limits:** 500 products and 1000 labels a file; the page lists the newest 500 matches.
+- **Names too long: shortened, never left out** (the shop's choice for bulk printing).
+  Unlike a product's own label page, which refuses such a name, this page cuts it to fit
+  (`shortenLabelName` in `lib/labels/name-fit.ts`): characters the printer can't print are
+  dropped, then it's cut after the last whole word that fits (a space or hyphen ends a word) (mid-word if that would leave
+  less than 60% of the room used). The row says "shortened to …". With nothing printable
+  left, the item code prints instead. So every ticked shoe gets its label.
+- **Download route:** `POST /admin/labels/download` with JSON `{"ids": [...],
+  "includeSoldOut": false}`. Like the one-product route, it checks the verified admin and
+  reads every name, size, stock count and barcode again; the request only chooses products
+  and the sold-out option. Reading only; JSON only and refused from other sites
+  (`Sec-Fetch-Site`). Tested in `e2e/labels-local.spec.ts` (local stack).
 
 **Layout** (203 dpi, 406 × 203 dots, `^LT20` label top, `^PR4` print speed, both included
 in every label; UTF-8 text with `^CI28`). Printed and checked on the shop's ZD888:

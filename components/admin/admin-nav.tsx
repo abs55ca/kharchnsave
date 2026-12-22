@@ -6,6 +6,7 @@ const LINKS = [
   { key: "products", href: "/admin/products", label: "Products" },
   { key: "new", href: "/admin/products/new", label: "Add product" },
   { key: "scan", href: "/admin/scan", label: "Scan" },
+  { key: "labels", href: "/admin/labels", label: "Labels" },
   { key: "pricing", href: "/admin/pricing", label: "Pricing" },
   { key: "sales", href: "/admin/sales", label: "Sales" },
   { key: "orders", href: "/admin/orders", label: "Orders" },

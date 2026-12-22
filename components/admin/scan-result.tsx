@@ -77,8 +77,9 @@ function labelHref(product: ScanProduct, size?: number) {
 
 function ProductHeading({ product }: { product: ScanProduct }) {
   return (
-    <div className="flex gap-4">
-      <div className="size-24 shrink-0 overflow-hidden rounded bg-cream">
+    // A large photo, to check the pair in hand matches: above the details on a phone, beside them on a computer.
+    <div className="flex flex-col gap-4 sm:flex-row">
+      <div className="aspect-square w-full max-w-72 shrink-0 overflow-hidden rounded-md bg-cream sm:size-56">
         {product.photo ? (
           // Admin previews of private photos: never through next/image's shared cache.
           // eslint-disable-next-line @next/next/no-img-element

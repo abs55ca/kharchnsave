@@ -101,6 +101,31 @@ export function measureLabelName(value: string): NameFit {
   };
 }
 
+/**
+ * A name cut down to fit, for the Print labels page (/admin/labels), where
+ * the shop asked for every shoe to get a label even if its name is too long.
+ * Characters the printer can't print are dropped; then the name is cut after
+ * the last whole word that fits, or mid-word if that would lose too much
+ * (less than 60% of the room used). Empty if nothing printable is left.
+ * A product's own label page still refuses such a name instead.
+ */
+export function shortenLabelName(value: string) {
+  const chars = [...printedText(value)].filter((char) => charWidth(char) !== null);
+  const limit = (NAME_MAX_DOTS * 1000) / NAME_FONT_DOTS;
+  let units = 0;
+  let end = 0;
+  while (end < chars.length && units + charWidth(chars[end])! <= limit) units += charWidth(chars[end++])!;
+  const kept = chars.slice(0, end).join("");
+  if (end === chars.length) return tidyLabelName(kept);
+
+  // A word ends at a space or a hyphen ("Double-Strap" can keep "Double").
+  const lastBreak = Math.max(kept.lastIndexOf(" "), kept.lastIndexOf("-"));
+  const byWord = lastBreak > 0 ? kept.slice(0, lastBreak) : "";
+  const cut = byWord && measureLabelName(byWord).widthDots >= NAME_MAX_DOTS * 0.6 ? byWord : kept;
+  // No dangling joiners such as "Nike -" or "Air,".
+  return tidyLabelName(cut.replace(/[\s\-–,/&+.:;]+$/, ""));
+}
+
 export type LabelNameSource = "label-name" | "product-name";
 
 export type LabelName = NameFit & {

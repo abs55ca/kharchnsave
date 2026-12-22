@@ -6,6 +6,7 @@ import {
   NAME_BOX_DOTS,
   NAME_MAX_DOTS,
   printedText,
+  shortenLabelName,
   tidyLabelName,
 } from "./name-fit";
 
@@ -118,5 +119,40 @@ describe("characters", () => {
 
   it("accepts ZPL's own command characters (they're escaped when printed)", () => {
     expect(measureLabelName("A^B~C\\D_E").fits).toBe(true);
+  });
+});
+
+describe("shortenLabelName (Print labels page)", () => {
+  it("leaves a name that fits as it is", () => {
+    expect(shortenLabelName("New Balance 574 Wh")).toBe("New Balance 574 Wh");
+  });
+
+  it("cuts a long name after the last whole word that fits, with no dangling joiner", () => {
+    const short = shortenLabelName(WEBSITE_NAME);
+    expect(measureLabelName(short).fits).toBe(true);
+    expect(WEBSITE_NAME.replace("’", "'").startsWith(short)).toBe(true);
+    expect(short).toBe("Kids' Navy and Grey");
+    expect(shortenLabelName("AVS-TEX Suede Hiking Shoe")).toBe("AVS-TEX Suede");
+    expect(shortenLabelName("Air Max Ninety-Seven Premium")).toBe("Air Max Ninety-Seven");
+    for (const name of ["Light-Up Double-Strapped Velcro Runner", "Nike, Adidas, Puma, Reebok, Asics", "One - Two - Three - Four - Five - Six"]) {
+      expect(shortenLabelName(name), name).not.toMatch(/[\s\-,]$/);
+    }
+  });
+
+  it("cuts mid-word when whole words would waste the room", () => {
+    const short = shortenLabelName("WWWWWWWWWWWWWWWWWWWW");
+    expect(short).toBe("W".repeat(11));
+    expect(shortenLabelName("Hi Supercalifragilisticexpialidocious")).toMatch(/^Hi Supercalifragi/);
+  });
+
+  it("drops characters the printer can't print, and gives nothing if none are left", () => {
+    expect(shortenLabelName("Air 👟 Max")).toBe("Air Max");
+    expect(shortenLabelName("😀😀")).toBe("");
+  });
+
+  it("always fits", () => {
+    for (const name of [WEBSITE_NAME, "l".repeat(80), "W".repeat(40), "Écru Navy Trainers 31 Limited", "A - B - C - D - E - F - G - H - I - J - K - L"]) {
+      expect(measureLabelName(shortenLabelName(name)).fits, name).toBe(true);
+    }
   });
 });
