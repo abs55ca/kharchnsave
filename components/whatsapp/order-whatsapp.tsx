@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChatIcon } from "@/components/icons";
+import { WhatsAppIcon } from "@/components/icons";
 import { consentText } from "@/lib/whatsapp/consent";
 import { trackingDraft, whatsappLink } from "@/lib/whatsapp/links";
 
@@ -19,7 +19,7 @@ export function TrackOnWhatsApp({ info, orderNumber }: { info: OrderWhatsAppInfo
   return (
     <div className="mt-5" data-testid="track-on-whatsapp">
       <a href={href} target="_blank" rel="noopener noreferrer" className="btn btn-forest h-12 w-full text-base sm:w-auto sm:px-6">
-        <ChatIcon width={20} height={20} aria-hidden="true" />
+        <WhatsAppIcon width={20} height={20} />
         Track order on WhatsApp
       </a>
       <p className="mt-2 text-xs text-muted">Opens WhatsApp with your order number {orderNumber} already written. Just press send.</p>

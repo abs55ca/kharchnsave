@@ -7,6 +7,7 @@ import { CommissionHoldForm } from "@/components/admin/agent-forms";
 import { AdminNav } from "@/components/admin/admin-nav";
 import { OrderActionForm } from "@/components/admin/order-action-form";
 import { OrderWhatsAppPanel } from "@/components/admin/order-whatsapp-panel";
+import { WhatsAppIcon } from "@/components/icons";
 import { formatPercent } from "@/lib/agents/code";
 import { getOrderReferral, STATE_LABELS, type OrderReferral } from "@/lib/admin/agents";
 import { getOrder, type AdminOrder } from "@/lib/admin/orders";
@@ -116,7 +117,8 @@ function OrderDetail({
             {phone ? (
               <p className="mt-1 flex flex-wrap gap-3">
                 <a className="font-semibold text-forest link-underline" href={`tel:${phone}`}>{phone}</a>
-                <a className="font-semibold text-forest link-underline" href={`https://wa.me/${phone.slice(1)}`} target="_blank" rel="noreferrer">
+                <a className="inline-flex items-center gap-1 font-semibold text-forest link-underline" href={`https://wa.me/${phone.slice(1)}`} target="_blank" rel="noreferrer">
+                  <WhatsAppIcon width={16} height={16} className="text-whatsapp-dark" />
                   WhatsApp
                 </a>
               </p>

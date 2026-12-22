@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { useMemo, useRef, useState } from "react";
+import { WhatsAppIcon } from "@/components/icons";
 import { formatPrice } from "@/lib/format";
 
 export type AffiliateShoe = {
@@ -203,6 +204,7 @@ function ShareButtons({ shoe, title }: { shoe: AffiliateShoe; title: string }) {
     <div className="mt-3 space-y-2">
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={share} disabled={status.kind === "working"} className="btn btn-forest h-11 flex-1">
+          <WhatsAppIcon width={18} height={18} />
           {status.kind === "working" ? "Preparing…" : status.kind === "ready" ? "Tap to send" : "Send on WhatsApp"}
         </button>
         <button

@@ -14,6 +14,9 @@
   --color-muted: #5a6560;
   --color-line: #e3e0d7;
   --color-danger: #a12a1f;
+  /* WhatsApp brand green (chat bubble) and its darker green, for links that open WhatsApp. */
+  --color-whatsapp: #25d366;
+  --color-whatsapp-dark: #128c7e;
 }
 
 @theme inline {

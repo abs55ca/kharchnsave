@@ -2,7 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useId, useRef, useState } from "react";
-import { ChatIcon, CloseIcon } from "@/components/icons";
+import { CloseIcon, WhatsAppIcon } from "@/components/icons";
 import { HELP_DRAFTS, whatsappLink } from "@/lib/whatsapp/links";
 
 /*
@@ -45,32 +45,39 @@ function Menu({ digits }: { digits: string }) {
   return (
     <div ref={root} className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-20 flex flex-col items-end gap-2" data-testid="whatsapp-help">
       {open ? (
-        <ul id={menuId} className="w-56 overflow-hidden rounded-lg border border-line bg-white text-sm shadow-lg">
-          {items.map((item) => (
-            <li key={item.label}>
-              <a
-                href={whatsappLink(digits, item.text)!}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="block px-4 py-3 font-medium hover:bg-cream focus-visible:bg-cream"
-                onClick={() => setOpen(false)}
-              >
-                {item.label}
-              </a>
-            </li>
-          ))}
-        </ul>
+        <div id={menuId} className="w-60 overflow-hidden rounded-lg border border-line bg-white text-sm shadow-lg">
+          <p className="flex items-center gap-2 bg-whatsapp-dark px-4 py-2.5 font-semibold text-white">
+            <WhatsAppIcon width={18} height={18} />
+            Help on WhatsApp
+          </p>
+          <ul>
+            {items.map((item) => (
+              <li key={item.label}>
+                <a
+                  href={whatsappLink(digits, item.text)!}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-2.5 px-4 py-3 font-medium hover:bg-cream focus-visible:bg-cream"
+                  onClick={() => setOpen(false)}
+                >
+                  <WhatsAppIcon width={16} height={16} className="shrink-0 text-whatsapp-dark" />
+                  {item.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       <button
         type="button"
         aria-expanded={open}
         aria-controls={menuId}
+        aria-label={open ? "Close WhatsApp help" : "Help on WhatsApp"}
+        title={open ? undefined : "Help on WhatsApp"}
         onClick={() => setOpen((o) => !o)}
-        className="btn btn-forest h-11 rounded-full px-4 shadow-lg"
+        className="flex size-14 items-center justify-center rounded-full border-2 border-whatsapp-dark bg-whatsapp text-white shadow-lg transition-transform hover:scale-105 focus-visible:outline-offset-2"
       >
-        {open ? <CloseIcon width={18} height={18} aria-hidden="true" /> : <ChatIcon width={18} height={18} aria-hidden="true" />}
-        {open ? "Close" : "Help"}
-        <span className="sr-only"> on WhatsApp</span>
+        {open ? <CloseIcon width={24} height={24} strokeWidth={2.5} /> : <WhatsAppIcon width={30} height={30} />}
       </button>
     </div>
   );

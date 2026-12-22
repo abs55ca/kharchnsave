@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { getWhatsAppConfig, publicWhatsApp } from "@/lib/whatsapp/config";
 import { HELP_DRAFTS, whatsappLink } from "@/lib/whatsapp/links";
+import { WhatsAppIcon } from "@/components/icons";
 import { ContactForm } from "@/components/contact/contact-form";
 import { PageHeader } from "@/components/layout/page-header";
 import { getCheckoutConfig } from "@/lib/checkout/config";
@@ -46,11 +47,15 @@ export default function ContactPage({ searchParams }: PageProps<"/contact">) {
         <aside aria-labelledby="quick-heading" className="rounded-lg bg-cream p-5">
           {whatsapp.length ? (
             <div className="mb-6" data-testid="contact-whatsapp">
-              <h2 className="text-base font-bold">On WhatsApp</h2>
+              <h2 className="flex items-center gap-2 text-base font-bold">
+                <WhatsAppIcon width={20} height={20} className="text-whatsapp-dark" />
+                On WhatsApp
+              </h2>
               <ul className="mt-3 flex flex-wrap gap-2">
                 {whatsapp.map((w) => (
                   <li key={w.label}>
                     <a href={w.href} target="_blank" rel="noopener noreferrer" className="btn btn-outline h-10 bg-white text-sm">
+                      <WhatsAppIcon width={16} height={16} className="text-whatsapp-dark" />
                       {w.label}
                     </a>
                   </li>

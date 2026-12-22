@@ -1,4 +1,4 @@
-import { ChatIcon } from "@/components/icons";
+import { WhatsAppIcon } from "@/components/icons";
 import { pairOrderDraft, pairQuestionDraft, whatsappLink, type PairDraft } from "@/lib/whatsapp/links";
 
 /**
@@ -13,12 +13,13 @@ export function PairWhatsApp({ digits, pair, soldOut }: { digits: string | null;
   return (
     <div className="mt-4 flex flex-wrap gap-2" data-testid="pair-whatsapp">
       <a href={ask} target="_blank" rel="noopener noreferrer" className="btn btn-outline h-10 text-sm">
-        <ChatIcon width={16} height={16} aria-hidden="true" />
+        <WhatsAppIcon width={16} height={16} className="text-whatsapp-dark" />
         Ask about this pair
+        <span className="sr-only"> on WhatsApp</span>
       </a>
       {order ? (
         <a href={order} target="_blank" rel="noopener noreferrer" className="btn btn-outline h-10 text-sm">
-          <ChatIcon width={16} height={16} aria-hidden="true" />
+          <WhatsAppIcon width={16} height={16} className="text-whatsapp-dark" />
           Order on WhatsApp
         </a>
       ) : null}
