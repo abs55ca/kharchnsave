@@ -37,6 +37,7 @@ export const HELP_NAV: NavLink[] = [
   { label: "Condition Guide", href: "/condition-guide" },
   { label: "Delivery & Returns", href: "/delivery-returns" },
   { label: "Contact Us", href: "/contact" },
+  { label: "Privacy Policy", href: "/privacy" },
 ];
 
 export const COMPANY_NAV: NavLink[] = [
