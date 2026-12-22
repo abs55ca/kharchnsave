@@ -1,3 +1,4 @@
+import { checkConnection } from "@/lib/whatsapp/connection";
 import { getSupabase } from "@/lib/supabase/server";
 import { getWhatsAppConfig } from "@/lib/whatsapp/config";
 import { runWhatsAppWorker } from "@/lib/whatsapp/runtime";
@@ -26,6 +27,9 @@ function authorised(request: Request, secret: string | null): secret is string {
 export async function GET(request: Request) {
   const config = getWhatsAppConfig();
   if (!authorised(request, config.workerSecret)) return Response.json({ error: "forbidden" }, { status: 403, headers: NO_STORE });
+  if (new URL(request.url).searchParams.get("check") === "connection") {
+    return Response.json(await checkConnection(config), { headers: NO_STORE });
+  }
   const { data, error } = await getSupabase().rpc("whatsapp_worker_status", { p_secret: config.workerSecret });
   if (error || !data) {
     console.error("[whatsapp] worker status unavailable:", error?.code || "no data");
