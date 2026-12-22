@@ -10,6 +10,7 @@ import {
   quoteMessage,
   statusReply,
   trackingText,
+  websiteReceipt,
   type Button,
   type OrderContext,
 } from "./messages";
@@ -94,6 +95,20 @@ async function plan(job: Job, deps: WorkerDeps): Promise<Plan> {
 
     case "customer_confirmation": {
       if (!config.customerMessages) return { skip: "Customer messages are off (WHATSAPP_CUSTOMER_MESSAGES)." };
+      if (job.payload.type === "website_receipt") {
+        if (!o || o.source !== "website" || o.status !== "confirmed" || o.customer_phone !== job.phone) {
+          return { skip: "Website order is no longer confirmed or the recipient changed." };
+        }
+        if (!o.proactive_allowed || contact?.opted_out) return { skip: "Customer has not agreed to updates." };
+        const to = o.customer_phone;
+        if (windowOpen) return { send: { type: "text", to, text: websiteReceipt(o) }, kind: "confirmation" };
+        // Never fall back to a confirmation request or the generic test greeting.
+        if (!t.receipt) return { skip: "No approved website receipt template (WHATSAPP_TEMPLATE_RECEIPT)." };
+        return {
+          send: { type: "template", to, name: t.receipt, language: t.locale, bodyParams: confirmationParams(o) },
+          kind: "confirmation",
+        };
+      }
       if (!job.settings.proactive_confirmation) return { skip: "Confirmation requests are switched off in /admin/whatsapp." };
       if (!o || o.status !== "awaiting_confirmation") return { skip: "The order is no longer awaiting confirmation." };
       if (o.hold_expires_at && Date.parse(o.hold_expires_at) <= (deps.now?.() ?? Date.now())) return { skip: "The order's hold has expired." };

@@ -71,7 +71,7 @@ export function OrderStatus() {
         <p className="eyebrow text-muted">Order {order.order_number}</p>
         <h2 className="mt-2 text-xl font-bold md:text-2xl">{ORDER_STATUS_LABELS[order.status]}</h2>
         <div className="mt-3 space-y-2 text-sm leading-relaxed text-ink/85">
-          {order.status === "awaiting_confirmation" ? (
+          {order.status === "confirmed" || order.status === "awaiting_confirmation" ? (
             <p>
               Thank you, {order.first_name}. We’ve received your order and will get it ready to send. If we need to reach
               you, we’ll use the number ending {order.phone_last_digits}.

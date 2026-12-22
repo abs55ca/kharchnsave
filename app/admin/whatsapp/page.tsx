@@ -476,8 +476,8 @@ function Settings({
             <label className="flex items-start gap-2">
               <input type="checkbox" name="proactive" defaultChecked={settings.proactive_confirmation} className="mt-1" />
               <span>
-                <span className="font-semibold">Ask customers to confirm new orders</span> on WhatsApp (customers who agreed only; once per order). Needs
-                an approved template.
+                <span className="font-semibold">Ask customers to confirm pending orders</span> on WhatsApp (customers who agreed only; once per order). Needs
+                an approved template. Website orders are confirmed at checkout. Customers who opt in get a receipt automatically.
               </span>
             </label>
           </WhatsAppActionForm>
@@ -495,7 +495,7 @@ function Settings({
           ))}
           <li>Provider: {config.provider === "cloud" ? "Meta Cloud API" : "mock (nothing reaches WhatsApp)"}</li>
           <li>
-            Templates: owner alert {config.templates.ownerAlert ?? "—"}, confirmation {config.templates.confirmation ?? "—"}, dispatch{" "}
+            Templates: owner alert {config.templates.ownerAlert ?? "—"}, website receipt {config.templates.receipt ?? "—"}, confirmation {config.templates.confirmation ?? "—"}, dispatch{" "}
             {config.templates.dispatch ?? "—"} ({config.templates.locale})
           </li>
           <li>Graph API version: {config.graphVersion}</li>

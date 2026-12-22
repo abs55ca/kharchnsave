@@ -49,7 +49,7 @@
  *   WHATSAPP_WORKER_SECRET       long random string; its SHA-256 is registered in
  *                                the database (scripts/whatsapp-worker-key.mjs).
  *                                The worker and webhook use it (secret)
- *   WHATSAPP_TEMPLATE_OWNER_ALERT, WHATSAPP_TEMPLATE_CONFIRMATION,
+ *   WHATSAPP_TEMPLATE_OWNER_ALERT, WHATSAPP_TEMPLATE_CONFIRMATION, WHATSAPP_TEMPLATE_RECEIPT,
  *   WHATSAPP_TEMPLATE_DISPATCH   approved template names (README lists their text)
  *   WHATSAPP_TEMPLATE_LOCALE     the templates' language code, default "en"
  *   WHATSAPP_RETENTION_DAYS      message text kept for this many days (default 180)
@@ -63,6 +63,7 @@ export type WhatsAppProviderName = "cloud" | "mock";
 
 export type WhatsAppTemplates = {
   ownerAlert: string | null;
+  receipt: string | null;
   confirmation: string | null;
   dispatch: string | null;
   locale: string;
@@ -162,6 +163,7 @@ export function getWhatsAppConfig(env: Record<string, string | undefined> = proc
     workerSecret: workerSecret && workerSecret.length >= 32 ? workerSecret : null,
     templates: {
       ownerAlert: template(env.WHATSAPP_TEMPLATE_OWNER_ALERT),
+      receipt: template(env.WHATSAPP_TEMPLATE_RECEIPT),
       confirmation: template(env.WHATSAPP_TEMPLATE_CONFIRMATION),
       dispatch: template(env.WHATSAPP_TEMPLATE_DISPATCH),
       locale: LOCALE.test(locale) ? locale : "en",

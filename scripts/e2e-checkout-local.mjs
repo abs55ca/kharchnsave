@@ -217,8 +217,9 @@ try {
     components: [{ type: "BODY", text: body }, ...(buttons.length ? [{ type: "BUTTONS", buttons }] : [])],
   });
   const templates = [
-    template("kns_owner_new_order", "en", "New COD order #{{1}} from {{2}}. Customer: {{3}} Items: {{4}} Total: {{5}} Status: {{6}}. Open the order to confirm it.",
+    template("kns_owner_new_order", "en", "New COD order #{{1}} from {{2}}. Customer: {{3}} Items: {{4}} Total: {{5}} Status: {{6}}. Open the order for details.",
       [{ type: "URL", text: "Open order", url: "https://kharchnsave.pk/admin/orders/{{1}}" }]),
+    template("kns_order_receipt", "en", "Assalam-o-Alaikum {{1}}! Your Kharch n Save order #{{2}} is confirmed. Total: {{3}} payable on delivery."),
     template("kns_order_confirmation", "en", "Assalam-o-Alaikum {{1}}! We received your order #{{2}} ({{3}}, cash on delivery). Please confirm it.",
       [{ type: "QUICK_REPLY", text: "Confirm order" }, { type: "QUICK_REPLY", text: "Request change" }, { type: "QUICK_REPLY", text: "Talk to us" }]),
     template("kns_order_dispatched", "en", "Your order #{{1}} is on its way with {{2}}. Tracking ID: {{3}}. Track it here: {{4}}. Reply here if you need help."),
@@ -289,6 +290,7 @@ try {
       // Testing mode, as in staging: only these may receive anything.
       WHATSAPP_TEST_RECIPIENTS: [whatsapp.staffNumber, whatsapp.shopper, whatsapp.stranger, whatsapp.quiet].join(","),
       WHATSAPP_TEMPLATE_OWNER_ALERT: "kns_owner_new_order",
+      WHATSAPP_TEMPLATE_RECEIPT: "kns_order_receipt",
       WHATSAPP_TEMPLATE_CONFIRMATION: "kns_order_confirmation",
       WHATSAPP_TEMPLATE_DISPATCH: "kns_order_dispatched",
     } : {};

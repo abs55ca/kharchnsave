@@ -2372,7 +2372,12 @@ Meta (see [Verification status](#whatsapp-verification-status)).
   number on the order. Any other number gets the same neutral answer, and lookups are limited to
   10 per 10 minutes per number. It never says "out for delivery" (no courier feed confirms that).
   STOP stops updates; START turns them back on.
-- **Confirming by button** (when switched on in `/admin/whatsapp`): customers who agreed to updates
+- **Website checkout** confirms each order immediately, even without WhatsApp. Opted-in
+  customers get a receipt without buttons. Within the 24-hour customer service window the
+  worker sends text. Otherwise it needs the approved utility template below. A missing
+  template skips the receipt and leaves the order confirmed. The admin confirmation
+  request switch applies only to pending orders.
+- **Confirming pending orders by button** (when switched on in `/admin/whatsapp`): customers who agreed to updates
   get a confirmation request with **Confirm order / Request change / Talk to us**. The Confirm
   button works once, for that order and number, for 24 hours, and stops working if the order
   changes.
@@ -2466,7 +2471,7 @@ under WhatsApp → API Setup → "To". Anything else fails with error 131030, wh
 ### Setup and rollout (owner)
 
 1. **Database:** apply `supabase/migrations/20261221120000_whatsapp.sql` (SQL Editor, as with
-   earlier migrations). It changes no existing order, price or stock row.
+   earlier migrations), then apply `supabase/migrations/20261222120000_website_order_receipts.sql` before deploying the website.
 2. **Worker secret:** run `node scripts/whatsapp-worker-key.mjs`. It writes
    `WHATSAPP_WORKER_SECRET` and `WHATSAPP_VERIFY_TOKEN` to `.env.local` and prints an `insert into
    private.whatsapp_gateway_keys …` statement. Run that statement in the SQL Editor.
@@ -2565,15 +2570,19 @@ Meta asks for a sample value for each variable; a variable may not start or end 
   Customer: {{3}}
   Items: {{4}}
   Total: {{5}}
-  Status: {{6}}. Open the order to confirm it.
+  Status: {{6}}. Open the order for details.
   ```
   Samples: `{{1}}` KO-100123, `{{2}}` Website, `{{3}}` A. · Lahore · •••4567, `{{4}}`
-  2 items: 1× Nike Air Max EU 42; 1× Adidas Samba EU 40, `{{5}}` Rs. 9,300, `{{6}}` Awaiting
-  confirmation.
+  2 items: 1× Nike Air Max EU 42; 1× Adidas Samba EU 40, `{{5}}` Rs. 9,300, `{{6}}` Confirmed.
   Button: Call to action → **Visit website**, text "Open order", URL type **Dynamic**,
   `https://kharchnsave.pk/admin/orders/{{1}}` (staging test account:
   `https://kharchnsave-staging.netlify.app/admin/orders/{{1}}`); sample
   `3f2b8c1e-5a4d-4e6f-9b7a-1c2d3e4f5a6b` (the site fills in the order's id).
+- `kns_order_receipt` (set `WHATSAPP_TEMPLATE_RECEIPT=kns_order_receipt` after approval, no buttons):
+  ```
+  Assalam-o-Alaikum {{1}}! Your Kharch n Save order #{{2}} is confirmed. Total: {{3}} payable on delivery.
+  ```
+  Samples: `{{1}}` Ayesha, `{{2}}` KO-100123, `{{3}}` Rs. 9,300.
 - `kns_order_confirmation`:
   ```
   Assalam-o-Alaikum {{1}}! We received your Kharch n Save order #{{2}} ({{3}}, cash on delivery). Please confirm it so we can prepare it for dispatch.

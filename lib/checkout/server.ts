@@ -54,6 +54,11 @@ export const registerAttempt = (secret: string, client: string | null, kind: "pl
 export const resolveCheckout = (secret: string, key: string, order: OrderBody | null, abandon: boolean) =>
   rpc<ResolveResult>("checkout_resolve", { p_gateway_key: secret, p_request_key: key, p_order: order, p_abandon: abandon });
 
+export const placeWebsiteOrder = (secret: string, key: string, order: OrderBody, updates: boolean | null, copyVersion: string) =>
+  rpc<PlaceResult>("place_website_order", {
+    p_gateway_key: secret, p_request_key: key, p_order: order, p_whatsapp_updates: updates, p_copy_version: copyVersion,
+  });
+
 export const placeCodOrder = (secret: string, key: string, order: OrderBody) =>
   rpc<PlaceResult>("place_cod_order", { p_gateway_key: secret, p_request_key: key, p_order: order });
 

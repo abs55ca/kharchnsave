@@ -36,6 +36,7 @@ const LOCAL_STAND_IN = /^http:\/\/127\.0\.0\.1:\d{2,5}$/;
 /** What our code fills in for each template (lib/whatsapp/messages.ts, worker.ts). */
 export const TEMPLATE_SHAPES = {
   WHATSAPP_TEMPLATE_OWNER_ALERT: { variables: 6, buttons: ["URL"] },
+  WHATSAPP_TEMPLATE_RECEIPT: { variables: 3, buttons: [] },
   WHATSAPP_TEMPLATE_CONFIRMATION: { variables: 3, buttons: ["QUICK_REPLY", "QUICK_REPLY", "QUICK_REPLY"] },
   WHATSAPP_TEMPLATE_DISPATCH: { variables: 4, buttons: [] },
 };

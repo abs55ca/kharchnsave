@@ -135,6 +135,33 @@ afterAll(async () => {
 
 // ---------------------------------------------------------------------------
 
+describe("website checkout", () => {
+  it.each([true, false, null])("confirms once and respects WhatsApp consent %s", async (answer) => {
+    const { sku, price } = await product();
+    const phone = randomPhone();
+    const key = checkoutKey();
+    const body = JSON.stringify({
+      lines: [{ sku, quantity: 1, unit_price_paisa: price }], delivery_paisa: 30000, total_paisa: price + 30000,
+      customer: { name: "Website Test", phone, city: "Lahore", address: "House 1, Street 2, Test Town" },
+    });
+    const place = (consent: boolean | null) => must<Placed>(null,
+      "select public.place_website_order($1,$2,$3,$4,'checkout-v1') as r", [GATEWAY, key, body, consent]);
+    const result = await place(answer);
+    expect(result).toMatchObject({ result: "placed", order: { status: "confirmed", hold_expires_at: null } });
+    expect(await place(!answer)).toMatchObject({ result: "existing", order: { status: "confirmed" } });
+    const id = (await db.query("select id from public.orders where order_number=$1", [result.order!.order_number])).rows[0].id;
+    expect((await jobs(id)).map(j => j.kind)).toEqual(answer ? ["owner_new_order", "customer_confirmation"] : ["owner_new_order"]);
+    expect((await db.query("select kind from public.order_events where order_id=$1 order by id", [id])).rows)
+      .toEqual([{ kind: "placed" }, { kind: "confirmed" }]);
+    if (answer) {
+      expect((await db.query("select payload from public.whatsapp_outbox where order_id=$1 and kind='customer_confirmation'", [id])).rows[0].payload)
+        .toEqual({ type: "website_receipt" });
+      await setPreference(key, false, "order_page");
+      expect((await jobs(id))[1].status).toBe("cancelled");
+    }
+  });
+});
+
 describe("1. the owner alert is written with the order", () => {
   it("one owner alert per online order, in the order's own transaction; the order is marked as from the website", async () => {
     const o = await placeOrder();

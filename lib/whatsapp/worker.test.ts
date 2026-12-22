@@ -215,6 +215,27 @@ describe("customer messages are rechecked at the moment of sending", () => {
     }
   });
 
+  it("sends website receipts without confirmation buttons or tokens and respects opt-outs", async () => {
+    for (const open of [true, false]) {
+      const db = new FakeDb();
+      const receipt = job({ kind: "customer_confirmation", recipient_role: "customer", phone: PHONE,
+        contact: contact({ window_open: open }), payload: { type: "website_receipt" },
+        order: sampleOrder({ status: "confirmed", hold_expires_at: null }),
+        settings: { proactive_confirmation: false, auto_tracking: false } });
+      db.jobs = [receipt, { ...receipt, id: 2, contact: contact({ opted_out: true }) },
+        { ...receipt, id: 3, order: sampleOrder({ status: "cancelled" }) }];
+      const { provider } = await run(db, { config: config({ WHATSAPP_TEMPLATE_RECEIPT: "kns_order_receipt" }) });
+      expect(provider.log).toHaveLength(1);
+      expect(provider.log[0]).toMatchObject(open
+        ? { type: "text", text: expect.stringContaining("KO-100123 confirm ho gaya hai") }
+        : { type: "template", name: "kns_order_receipt", bodyParams: ["Ayesha", "KO-100123", "Rs. 5,300"] });
+      expect(provider.log[0]).not.toHaveProperty("buttons");
+      expect(db.tokens.size).toBe(0);
+      db.jobs = [{ ...receipt, id: 4, contact: contact({ window_open: false }) }];
+      expect((await run(db, { config: tpl })).provider.log).toEqual([]);
+    }
+  });
+
   it("confirmation request: once, only while awaiting confirmation, with a single-use button token", async () => {
     const confirmation = (order: Partial<OrderContext> = {}, c = contact({ window_open: false })) =>
       job({ kind: "customer_confirmation", recipient_role: "customer", phone: PHONE, contact: c, order: sampleOrder(order) });

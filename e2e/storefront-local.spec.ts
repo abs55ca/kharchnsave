@@ -130,7 +130,7 @@ async function placeOrder(page: Page, expectedCity: string) {
   await expect(place).toBeEnabled({ timeout: 30_000 });
   await place.click();
   await expect(page).toHaveURL(/\/order#k=/);
-  await expect(page.getByRole("heading", { name: "Order received" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Confirmed" })).toBeVisible();
 }
 
 test("adult: brand + size search, exact-size product, delivery in the cart, order placed", async ({ page }) => {

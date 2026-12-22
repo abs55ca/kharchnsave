@@ -13,7 +13,7 @@ import { join } from "node:path";
  * Skipped otherwise.
  *
  * Covered: the product page and help links, the checkout opt-in, the staff
- * alert, confirming by button, the order page switch, webhook verification
+ * alert, website receipts, the order page switch, webhook verification
  * and signatures, order lookups (verified and not), delivery statuses,
  * tracking (saved without dispatching, then sent and resent from the admin),
  * the staff inbox reply and an assisted order accepted by the customer.
@@ -109,10 +109,6 @@ const now = () => String(Math.floor(Date.now() / 1000));
 const inboundText = (waId: string, body: string, id = `wamid.in.${randomUUID()}`) => envelope({
   contacts: [{ profile: { name: "Test Customer" }, wa_id: waId }],
   messages: [{ from: waId, id, timestamp: now(), type: "text", text: { body } }],
-});
-const inboundTemplateButton = (waId: string, payload: string, text: string) => envelope({
-  contacts: [{ profile: { name: "Test Customer" }, wa_id: waId }],
-  messages: [{ from: waId, id: `wamid.in.${randomUUID()}`, timestamp: now(), type: "button", button: { payload, text } }],
 });
 const inboundReplyButton = (waId: string, id: string, title: string) => envelope({
   contacts: [{ profile: { name: "Test Customer" }, wa_id: waId }],
@@ -214,7 +210,7 @@ async function checkout(page: Page, optIn: boolean, local = shopper.local, name 
   if (optIn) await consent.check();
   await expect(page.getByRole("button", { name: /Place order · pay/ })).toBeEnabled({ timeout: 30_000 });
   await page.getByRole("button", { name: /Place order/ }).click();
-  await expect(page.getByRole("heading", { name: "Order received" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Confirmed" })).toBeVisible();
   const key = new URL(page.url()).hash.replace(/^#k=/, "");
   const order = (await db!.query<{ id: string; order_number: string }>(
     "select id, order_number from public.orders where request_key_hash = sha256(convert_to($1, 'UTF8'))", [key])).rows[0];
@@ -225,7 +221,7 @@ async function checkout(page: Page, optIn: boolean, local = shopper.local, name 
 const staffAlertFor = (orderNumber: string) => (m: SentMessage) =>
   m.type === "template" && m.template!.name === "kns_owner_new_order" && m.template!.components.some((c) => c.parameters.some((p) => p.text === orderNumber));
 
-test("checkout opt-in: the answer is saved with its wording, staff are alerted, and the customer confirms by button", async ({ page }) => {
+test("checkout opt-in: the answer is saved with its wording, staff are alerted, and the customer receives a receipt", async ({ page }) => {
   const order = await checkout(page, true);
   Object.assign(shopper, { key: order.key, orderId: order.id, orderNumber: order.order_number });
 
@@ -255,26 +251,11 @@ test("checkout opt-in: the answer is saved with its wording, staff are alerted, 
   expect(params.join(" ")).not.toContain(shopper.local.slice(1));
   expect((await sentTo(W.staffNumber)).filter((m) => m.template?.name === "kns_owner_new_order" && JSON.stringify(m).includes(order.order_number))).toHaveLength(1);
 
-  // The confirmation request (approved template, the customer never wrote) with a one-time button.
-  const request = await waitForMessage(shopper.waId, (m) => m.type === "template" && m.template!.name === "kns_order_confirmation");
-  const payload = request.template!.components.find((c) => c.sub_type === "quick_reply")!.parameters[0].payload!;
-  expect(payload).toMatch(/^c:/);
-  expect((await orderRow(order.id)).status).toBe("awaiting_confirmation");
-
-  // The customer taps "Confirm order".
-  const before = (await sentTo(shopper.waId)).length;
-  expect((await webhook(inboundTemplateButton(shopper.waId, payload, "Confirm order"))).status).toBe(200);
-  const done = await waitForMessage(shopper.waId, (m) => textOf(m).includes("confirm ho gaya hai"), before);
-  expect(textOf(done)).toContain(`#${order.order_number}`);
-  await expect.poll(async () => (await orderRow(order.id)).status).toBe("confirmed");
-  const events = (await db!.query<{ kind: string }>("select kind from public.order_events where order_id = $1 order by id", [order.id])).rows.map((r) => r.kind);
-  expect(events).toContain("confirmed");
-
-  // The same button again: already confirmed, nothing changes.
-  const again = (await sentTo(shopper.waId)).length;
-  await webhook(inboundTemplateButton(shopper.waId, payload, "Confirm order"));
-  const repeat = await waitForMessage(shopper.waId, (m) => m.type !== "template", again);
-  expect(textOf(repeat)).toMatch(/pehle hi confirm ho chuka hai|button ab kaam nahi karta/);
+  const receipt = await waitForMessage(shopper.waId, (m) => m.template?.name === "kns_order_receipt");
+  expect(receipt.template!.components.some(c => c.sub_type === "quick_reply")).toBe(false);
+  expect(JSON.stringify(receipt)).toContain(order.order_number);
+  expect(params).toContain("Confirmed");
+  expect((await orderRow(order.id)).status).toBe("confirmed");
 });
 
 test("order page switch: turning updates off and on again is saved with the order page's wording", async ({ page }) => {
@@ -505,7 +486,7 @@ test("WhatsApp unavailable: checkout still completes, the owner email arrives, a
       "select status, attempts, last_error from public.whatsapp_outbox where order_id = $1 and kind = 'owner_new_order'", [order.id])).rows[0];
     await expect.poll(async () => { await runWorker(); return (await alert()).attempts; }).toBeGreaterThanOrEqual(1);
     expect(await alert()).toMatchObject({ status: "queued", last_error: expect.stringContaining("WhatsApp error 2") });
-    expect((await orderRow(order.id)).status).toBe("awaiting_confirmation");
+    expect((await orderRow(order.id)).status).toBe("confirmed");
 
     // WhatsApp is back: the waiting alert goes out once it's due again.
     await setWhatsAppDown(false);
@@ -550,6 +531,7 @@ test("the staging check script passes against this stack (Meta stand-in and the 
     WHATSAPP_WORKER_SECRET: W.workerSecret,
     WHATSAPP_GRAPH_API_URL: process.env.E2E_GRAPH_URL!,
     WHATSAPP_TEMPLATE_OWNER_ALERT: "kns_owner_new_order",
+    WHATSAPP_TEMPLATE_RECEIPT: "kns_order_receipt",
     WHATSAPP_TEMPLATE_CONFIRMATION: "kns_order_confirmation",
     WHATSAPP_TEMPLATE_DISPATCH: "kns_order_dispatched",
     WHATSAPP_TEST_TEMPLATE: "hello_world",

@@ -101,6 +101,19 @@ export function adminOrderUrl(origin: string, orderId: string) {
   return `${origin}/admin/orders/${orderId}`;
 }
 
+function staffStatus(status: OrderStatus): string {
+  const label = status.replaceAll("_", " ");
+  return label[0].toUpperCase() + label.slice(1);
+}
+
+export function websiteReceipt(o: OrderContext): string {
+  return [
+    `Assalam-o-Alaikum! Aap ka Kharch n Save order #${o.order_number} confirm ho gaya hai.`,
+    `Total (cash on delivery): ${money(o.total_paisa)}`,
+    "Order track karne ke liye isi chat mein apna order number bhejein. Shukriya!",
+  ].join("\n");
+}
+
 /** The owner's alert. Name initial, city and phone ending only; the link needs an admin sign-in. */
 export function ownerAlert(o: OrderContext, origin: string): Composed {
   const units = o.items.reduce((n, i) => n + i.quantity, 0);
@@ -114,7 +127,7 @@ export function ownerAlert(o: OrderContext, origin: string): Composed {
       "",
       ...totals(o),
       "",
-      "Awaiting confirmation",
+      staffStatus(o.status),
       `Open order: ${adminOrderUrl(origin, o.id)}`,
     ].join("\n"),
   };
@@ -130,7 +143,7 @@ export function ownerAlertParams(o: OrderContext): string[] {
     `${nameInitial(o.customer_name)} · ${o.city} · ${phoneEnding(o.customer_phone)}`,
     `${units} item${units === 1 ? "" : "s"}: ${items}`,
     money(o.total_paisa),
-    "Awaiting confirmation",
+    staffStatus(o.status),
   ].map(templateParam);
 }
 
