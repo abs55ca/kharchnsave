@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { recipientAllowed, type WhatsAppConfig } from "./config";
 import type { Button } from "./messages";
-import { toWaId } from "./phone";
+import { isUserId, toWaId } from "./phone";
 
 /*
  * Sending a WhatsApp message. Two providers share one interface:
@@ -33,9 +33,15 @@ export interface WhatsAppProvider {
   send(message: OutboundMessage): Promise<SendOutcome>;
 }
 
-/** The Graph API request body for a message. */
+/**
+ * The Graph API request body for a message. A phone number goes in "to"; a
+ * business-scoped user ID (hidden number) goes in "recipient" and "to" is left
+ * out, because Meta uses "to" whenever both are present.
+ */
 export function graphBody(m: OutboundMessage): Record<string, unknown> {
-  const base = { messaging_product: "whatsapp", recipient_type: "individual", to: toWaId(m.to) };
+  const base = isUserId(m.to)
+    ? { messaging_product: "whatsapp", recipient_type: "individual", recipient: m.to }
+    : { messaging_product: "whatsapp", recipient_type: "individual", to: toWaId(m.to) };
   if (m.type === "text") return { ...base, type: "text", text: { body: m.text.slice(0, 4096), preview_url: false } };
   if (m.type === "buttons") {
     return {
@@ -87,6 +93,7 @@ const EXPLAIN: Record<string, string> = {
   "131042": "there's a payment problem on the WhatsApp Business Account",
   "131047": "more than 24 hours since this person last wrote",
   "131051": "unsupported message type",
+  "131062": "WhatsApp doesn't accept this message for a customer whose number is hidden",
   "132000": "the number of template variables doesn't match the approved template",
   "132001": "no approved template with this name and language (check the name and WHATSAPP_TEMPLATE_LOCALE)",
   "132005": "the filled-in template text is too long",

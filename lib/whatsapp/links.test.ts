@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { getWhatsAppConfig, parseDigits, publicWhatsApp } from "./config";
 import { orderReference, pairOrderDraft, pairQuestionDraft, trackingDraft, whatsappLink } from "./links";
-import { maskPhone, nameInitial, phoneEnding } from "./phone";
+import { addressLabel, chatDetail, chatName, fromUserId, isChatAddress, isUserId, maskPhone, nameInitial, phoneEnding } from "./phone";
 import { checkTrackingUrl } from "./tracking";
 
 describe("whatsappLink", () => {
@@ -56,6 +56,36 @@ describe("phone masking", () => {
     expect(maskPhone("+923001234567")).toBe("+92 3•• ••• 4567");
     expect(nameInitial("  ayesha khan")).toBe("A.");
     expect(nameInitial("")).toBe("—");
+  });
+});
+
+describe("hidden numbers (business-scoped user IDs)", () => {
+  const ID = "US.13491208655302741918";
+
+  it("recognises Meta's IDs exactly as given, and tells them apart from numbers", () => {
+    expect(fromUserId(ID)).toBe(ID);
+    expect(fromUserId("US.ENT.11815799212886844830")).toBe("US.ENT.11815799212886844830");
+    for (const bad of ["13491208655302741918", "us.1349", "US.", "US.12 34", "US.1349;drop", `US.${"1".repeat(129)}`, 42, null]) {
+      expect(fromUserId(bad), String(bad)).toBeNull();
+    }
+    expect(isUserId(ID)).toBe(true);
+    expect(isUserId("+923001234567")).toBe(false);
+    expect(isChatAddress(ID)).toBe(true);
+    expect(isChatAddress("+923001234567")).toBe(true);
+    expect(isChatAddress("923001234567")).toBe(false);
+  });
+
+  it("the inbox shows the profile name or username, with \"number hidden\"; numbers show as before", () => {
+    expect(chatName({ phone: ID, profile_name: "Sana", username: "sana.k" })).toBe("Sana");
+    expect(chatDetail({ phone: ID, profile_name: "Sana", username: "sana.k" })).toBe("@sana.k · number hidden");
+    expect(chatName({ phone: ID, profile_name: null, username: "sana.k" })).toBe("@sana.k");
+    expect(chatDetail({ phone: ID, profile_name: null, username: "sana.k" })).toBe("number hidden");
+    expect(chatName({ phone: ID })).toBe("WhatsApp user");
+    expect(chatName({ phone: "+923001234567", profile_name: null })).toBe("+923001234567");
+    expect(chatName({ phone: "+923001234567", profile_name: "Ayesha" })).toBe("Ayesha");
+    expect(chatDetail({ phone: "+923001234567", profile_name: "Ayesha", username: "ayesha" })).toBe("+923001234567");
+    expect(addressLabel(ID)).toBe("number hidden");
+    expect(addressLabel("+923001234567")).toBe("+92 3•• ••• 4567");
   });
 });
 

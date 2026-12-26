@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { confirmationParams, confirmationRequest, ownerAlert, ownerAlertParams, statusReply, templateParam, type OrderContext } from "./messages";
-import { sampleOrder } from "./fixtures";
-import { classifyGraphError, cloudProvider, describe as describeMessage, graphBody } from "./provider";
+import { HIDDEN, sampleOrder } from "./fixtures";
+import { classifyGraphError, cloudProvider, describe as describeMessage, graphBody, type OutboundMessage } from "./provider";
 
 describe("owner alert", () => {
   it("has the reference, source, initial, city, phone ending, items, totals and the admin link; nothing else personal", () => {
@@ -88,6 +88,35 @@ describe("Graph API messages", () => {
       ],
     });
     expect(describeMessage({ type: "template", to: "+92", name: "t", language: "en", bodyParams: ["a", "b"] })).toBe("Template t (en): {{1}}=a · {{2}}=b");
+  });
+
+  it("a hidden number is sent to with \"recipient\" and never with \"to\" (Meta would use \"to\")", async () => {
+    const kinds = [
+      { type: "text", to: HIDDEN, text: "Hi" },
+      { type: "buttons", to: HIDDEN, text: "Hi", buttons: [{ id: "h", title: "Talk to us" }] },
+      { type: "template", to: HIDDEN, name: "t", language: "en", bodyParams: [] },
+    ] satisfies OutboundMessage[];
+    for (const m of kinds) {
+      const body = graphBody(m);
+      expect(body.recipient, m.type).toBe(HIDDEN);
+      expect(body, m.type).not.toHaveProperty("to");
+      expect(body.recipient_type).toBe("individual");
+    }
+    // A phone number: "to" only, as before.
+    expect(graphBody({ type: "text", to: "+923001234567", text: "Hi" })).not.toHaveProperty("recipient");
+
+    // What really goes over the wire.
+    const sent: Record<string, unknown>[] = [];
+    const cloud = cloudProvider({
+      baseUrl: "https://graph.facebook.com", version: "v26.0", phoneNumberId: "123456", accessToken: "token",
+      fetchImpl: (async (_url: string, init: RequestInit) => {
+        sent.push(JSON.parse(String(init.body)));
+        return Response.json({ contacts: [{ input: HIDDEN, user_id: HIDDEN }], messages: [{ id: "wamid.H" }] });
+      }) as unknown as typeof fetch,
+    });
+    expect(await cloud.send({ type: "text", to: HIDDEN, text: "Hi" })).toEqual({ ok: true, id: "wamid.H" });
+    expect(sent).toEqual([{ messaging_product: "whatsapp", recipient_type: "individual", recipient: HIDDEN, type: "text", text: { body: "Hi", preview_url: false } }]);
+    expect(classifyGraphError(400, { error: { code: 131062 } })).toMatchObject({ kind: "fatal", detail: expect.stringContaining("number is hidden") });
   });
 
   it("classifies errors: retry, outside the window, fatal", () => {

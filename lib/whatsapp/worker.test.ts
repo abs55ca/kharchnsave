@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { PlaceResult } from "@/lib/checkout/server";
-import { getWhatsAppConfig, type WhatsAppConfig } from "./config";
+import { getWhatsAppConfig, recipientAllowed, type WhatsAppConfig } from "./config";
 import type { Contact, DraftView, FinishInput, Job, WhatsAppDb } from "./db";
-import { IDS, sampleOrder, samplePayload } from "./fixtures";
+import { HIDDEN, IDS, sampleOrder, samplePayload } from "./fixtures";
 import { handleInbound } from "./inbound";
-import type { OrderContext } from "./messages";
-import { guardRecipients, mockProvider, type OutboundMessage, type SendOutcome, type WhatsAppProvider } from "./provider";
+import { COPY, type OrderContext } from "./messages";
+import { graphBody, guardRecipients, mockProvider, type OutboundMessage, type SendOutcome, type WhatsAppProvider } from "./provider";
+import type { InboundMessage } from "./webhook";
 import { retryDelaySeconds, runWorker } from "./worker";
 
 /*
@@ -63,13 +64,26 @@ class FakeDb implements WhatsAppDb {
   async ingest() { return 1; }
   async claimEvents() { const e = this.events.filter((x) => !x.done && x.error === undefined); e.forEach((x) => (x.error = null)); return e; }
   async finishEvent(id: number, error: string | null) { const e = this.events.find((x) => x.id === id)!; e.done = error === null; e.error = error; }
-  async recordInbound(m: { providerId: string }) {
+  /** BSUID → the phone number it was seen with (as the database links them). */
+  links = new Map<string, string>();
+  recorded: { phone: string | null; userId: string | null; username: string | null; chat: string }[] = [];
+  identityChanges: { previousUserId: string; userId: string; phone: string | null }[] = [];
+  lookups: string[] = [];
+  async recordInbound(m: { phone: string | null; userId: string | null; username: string | null; providerId: string }) {
+    if (m.phone && m.userId) this.links.set(m.userId, m.phone);
+    const chat = m.phone ?? this.links.get(m.userId!) ?? m.userId!;
     if (this.inbound.has(m.providerId)) return { duplicate: true as const };
     this.inbound.add(m.providerId);
-    return { duplicate: false as const, message_id: this.inbound.size, contact: this.contactState, auto_replies: this.autoReplies };
+    this.recorded.push({ phone: m.phone, userId: m.userId, username: m.username, chat });
+    return { duplicate: false as const, message_id: this.inbound.size, chat, contact: { ...this.contactState, phone: chat }, auto_replies: this.autoReplies };
+  }
+  async identityChanged(previousUserId: string, userId: string, phone: string | null) {
+    this.identityChanges.push({ previousUserId, userId, phone });
+    return { chat: phone ?? userId };
   }
   async setOptOut(phone: string, out: boolean) { this.optOut.push({ phone, out }); return { cancelled: 0 }; }
   async lookupOrder(phone: string, reference: string) {
+    this.lookups.push(phone);
     const o = this.orders.get(reference);
     return o && o.customer_phone === phone ? { result: "found" as const, order: o } : { result: "not_verified" as const };
   }
@@ -289,8 +303,8 @@ describe("customer messages are rechecked at the moment of sending", () => {
 
 describe("inbound messages", () => {
   const deps = (db: FakeDb, c = config()) => ({ db, config: c, now: () => 0 });
-  const text = (id: string, body: string, from = PHONE) => ({ id, from, profileName: null, sentAt: null, kind: "text" as const, text: body, payload: null });
-  const button = (id: string, payload: string) => ({ id, from: PHONE, profileName: null, sentAt: null, kind: "button" as const, text: "b", payload });
+  const text = (id: string, body: string, from = PHONE) => ({ id, from, userId: null, username: null, profileName: null, sentAt: null, kind: "text" as const, text: body, payload: null });
+  const button = (id: string, payload: string) => ({ id, from: PHONE, userId: null, username: null, profileName: null, sentAt: null, kind: "button" as const, text: "b", payload });
 
   it("a verified reference gets its status (composed at send time); a duplicate is ignored", async () => {
     const db = new FakeDb();
@@ -380,6 +394,153 @@ describe("inbound messages", () => {
     expect(db.requotes).toEqual(["d1"]);
     // The same press gives the same key (a retry finds the same order).
     expect(db.placed[1].key).toBe(db.placed[0].key);
+  });
+});
+
+describe("customers with hidden numbers (WhatsApp usernames)", () => {
+  const deps = (db: FakeDb, c = config()) => ({ db, config: c, now: () => 0 });
+  const msg = (id: string, over: Partial<InboundMessage> = {}): InboundMessage => ({
+    id, from: HIDDEN, userId: HIDDEN, username: "hidden.test", profileName: "Hidden Test", sentAt: null, kind: "text", text: "Salam", payload: null, ...over,
+  });
+
+  it("ID only: recorded under the ID and answered there", async () => {
+    const db = new FakeDb();
+    expect(await handleInbound(deps(db), msg("m1"))).toBe("menu");
+    expect(db.recorded).toEqual([{ phone: null, userId: HIDDEN, username: "hidden.test", chat: HIDDEN }]);
+    expect(db.replies).toEqual([expect.objectContaining({ phone: HIDDEN, dedupe: `menu:${HIDDEN}:0` })]);
+    expect(await handleInbound(deps(db), msg("m1"))).toBe("duplicate");
+  });
+
+  it("phone only: exactly as before", async () => {
+    const db = new FakeDb();
+    expect(await handleInbound(deps(db), msg("m1", { from: PHONE, userId: null, username: null, text: "KO-100123" }))).toBe("status");
+    expect(db.recorded).toEqual([{ phone: PHONE, userId: null, username: null, chat: PHONE }]);
+    expect(db.replies).toEqual([{ phone: PHONE, dedupe: "in:m1", payload: { type: "order_status" }, orderId: sampleOrder().id }]);
+  });
+
+  it("both: the phone conversation, with the ID saved; orders are matched by the number as usual", async () => {
+    const db = new FakeDb();
+    expect(await handleInbound(deps(db), msg("m1", { from: PHONE, text: "KO-100123" }))).toBe("status");
+    expect(db.recorded).toEqual([{ phone: PHONE, userId: HIDDEN, username: "hidden.test", chat: PHONE }]);
+    expect(db.lookups).toEqual([PHONE]);
+    expect(db.replies[0].phone).toBe(PHONE);
+  });
+
+  it("linked later: once the number has been seen with the ID, ID-only messages join the phone conversation", async () => {
+    const db = new FakeDb();
+    expect(await handleInbound(deps(db), msg("m1"))).toBe("menu");
+    expect(db.replies[0].phone).toBe(HIDDEN);
+    await handleInbound(deps(db), msg("m2", { from: PHONE, text: "hello" }));
+    expect(await handleInbound(deps(db), msg("m3", { text: "Salam" }))).toBe("quiet"); // the same conversation's menu
+    expect(db.recorded.map((r) => r.chat)).toEqual([HIDDEN, PHONE, PHONE]);
+    // Still no order details for a message without the number: staff help, in the phone conversation.
+    expect(await handleInbound(deps(db), msg("m4", { text: "KO-100123" }))).toBe("order_help");
+    expect(db.lookups).toEqual([]);
+    expect(db.humans).toEqual([PHONE]);
+    expect(db.replies.at(-1)).toMatchObject({ phone: PHONE, payload: { type: "text", text: COPY.hiddenNumberOrder } });
+  });
+
+  it("STOP and START work from a hidden number", async () => {
+    const db = new FakeDb();
+    db.contactState = contact({ takeover: true });
+    expect(await handleInbound(deps(db), msg("m1", { text: "STOP" }))).toBe("opt_out");
+    expect(await handleInbound(deps(db), msg("m2", { text: "start" }))).toBe("opt_in");
+    expect(db.optOut).toEqual([{ phone: HIDDEN, out: true }, { phone: HIDDEN, out: false }]);
+    expect(db.replies.map((r) => [r.phone, r.payload.text])).toEqual([[HIDDEN, COPY.stopped], [HIDDEN, COPY.restarted]]);
+  });
+
+  it("an order question is never looked up: staff are asked, and the customer is told our team will reply here", async () => {
+    const db = new FakeDb();
+    expect(await handleInbound(deps(db), msg("m1", { text: "KO-100123 kahan hai?" }))).toBe("order_help");
+    expect(await handleInbound(deps(db), msg("m2", { kind: "button", text: "Track my order", payload: "t" }))).toBe("order_help");
+    expect(db.lookups).toEqual([]);
+    expect(db.humans).toEqual([HIDDEN, HIDDEN]);
+    expect(db.replies.map((r) => r.phone)).toEqual([HIDDEN, HIDDEN]);
+    for (const r of db.replies) {
+      expect(r.payload).toEqual({ type: "text", text: COPY.hiddenNumberOrder });
+      expect(r.orderId).toBeNull();
+    }
+    expect(COPY.hiddenNumberOrder).toContain("yahin baat karegi");
+    expect(COPY.hiddenNumberOrder).not.toMatch(/KO-|Rs|order #/);
+  });
+
+  it("buttons, takeover and automatic replies off work as for anyone", async () => {
+    const db = new FakeDb();
+    expect(await handleInbound(deps(db), msg("m1", { kind: "button", text: "Talk to us", payload: "h" }))).toBe("handoff");
+    expect(db.humans).toEqual([HIDDEN]);
+    expect(db.replies).toEqual([expect.objectContaining({ phone: HIDDEN, payload: { type: "text", text: COPY.handoff } })]);
+    db.contactState = contact({ takeover: true });
+    expect(await handleInbound(deps(db), msg("m2", { text: "KO-100123" }))).toBe("recorded");
+    expect(db.replies).toHaveLength(1);
+  });
+
+  it("an assisted order uses the delivery number staff entered; without one nothing is ordered", async () => {
+    const db = new FakeDb();
+    const { tokenHash } = await import("./signature");
+    db.tokens.set(tokenHash("qt").toString("hex"), { action: "accept_quote", draftId: "d1", phone: HIDDEN });
+    const quote = { lines: [], subtotal_paisa: 700000, discount_paisa: 0, delivery_paisa: 30000, total_paisa: 730000, delivery_status: "ok", exact: true, priced_lines: [{ sku: "KNS-1-42", quantity: 1, unit_price_paisa: 700000 }] };
+    db.draft = {
+      id: "d1", phone: HIDDEN, status: "accepted", version: 3, quote_version: 1, lines: [{ sku: "KNS-1-42", quantity: 1 }],
+      customer: { name: "Sana Test", phone: "+923211234567", city: "Karachi", address: "Flat 4" }, quote,
+    };
+    expect(await handleInbound(deps(db), msg("m1", { kind: "button", text: "Accept quote", payload: "a:qt" }))).toBe("placed");
+    expect(db.placed[0].body).toMatchObject({ customer: { name: "Sana Test", phone: "+923211234567" } });
+    expect(db.replies[0].phone).toBe(HIDDEN);
+
+    db.draft = { ...db.draft, customer: { name: "Sana Test", city: "Karachi", address: "Flat 4" } };
+    expect(await handleInbound(deps(db), msg("m2", { kind: "button", text: "Accept quote", payload: "a:qt" }))).toBe("incomplete");
+    expect(db.placed).toHaveLength(1);
+    expect(db.humans).toEqual([HIDDEN]);
+  });
+
+  it("the worker sends to the ID with \"recipient\", never \"to\"", async () => {
+    const db = new FakeDb();
+    const hidden = contact({ phone: HIDDEN, window_open: true });
+    db.jobs = [
+      job({ id: 1, kind: "reply", order_id: null, order: null, recipient_role: "customer", phone: HIDDEN, contact: hidden, payload: { text: "Salam", buttons: [{ id: "h", title: "Talk to us" }] } }),
+      job({ id: 2, kind: "staff_reply", order_id: null, order: null, recipient_role: "customer", phone: HIDDEN, contact: hidden, payload: { text: "Ji, bataiye" } }),
+    ];
+    const { provider } = await run(db);
+    expect(provider.log.map((m) => m.to)).toEqual([HIDDEN, HIDDEN]);
+    for (const m of provider.log) {
+      expect(graphBody(m)).toMatchObject({ recipient: HIDDEN });
+      expect(graphBody(m)).not.toHaveProperty("to");
+    }
+    expect(db.finished.map((f) => f.outcome)).toEqual(["sent", "sent"]);
+  });
+
+  it("testing mode: a hidden number never receives anything", async () => {
+    const testing = config({ WHATSAPP_ALLOW_ALL_RECIPIENTS: "", WHATSAPP_TEST_RECIPIENTS: "923339998877, 923001234567" });
+    expect(recipientAllowed(testing, HIDDEN)).toBe(false);
+    expect(recipientAllowed(config(), HIDDEN)).toBe(true);
+    const db = new FakeDb();
+    db.jobs = [job({ kind: "reply", order_id: null, order: null, recipient_role: "customer", phone: HIDDEN, contact: contact({ phone: HIDDEN }), payload: { text: "Salam" } })];
+    const provider = failing({ ok: true, id: "wamid.1" });
+    await run(db, { provider, config: testing });
+    expect(provider.log).toEqual([]);
+    expect(db.finished).toEqual([expect.objectContaining({ outcome: "skipped", error: "Not sent: number hidden isn't a test recipient (WHATSAPP_TEST_RECIPIENTS)." })]);
+    const inner = failing({ ok: true, id: "wamid.1" });
+    expect(await guardRecipients(inner, testing).send({ type: "text", to: HIDDEN, text: "hi" })).toMatchObject({ ok: false, code: "not_test_recipient" });
+    expect(inner.log).toEqual([]);
+  });
+
+  it("from the webhook: ID-only messages are answered, and a changed ID keeps the conversation", async () => {
+    const db = new FakeDb();
+    db.events = [{
+      id: 1,
+      payload: samplePayload({
+        contacts: [{ profile: { name: "Hidden Test", username: "hidden.test" }, user_id: HIDDEN }],
+        messages: [
+          { from_user_id: HIDDEN, id: "wamid.h1", type: "text", text: { body: "Salam" } },
+          { from_user_id: "PK.9z9z9z9z", id: "wamid.h2", type: "system", system: { type: "user_changed_user_id", previous_user_id: HIDDEN, user_id: "PK.9z9z9z9z" } },
+        ],
+      }),
+    }];
+    const { summary } = await run(db);
+    expect(summary).toMatchObject({ events: 1, eventErrors: 0 });
+    expect(db.identityChanges).toEqual([{ previousUserId: HIDDEN, userId: "PK.9z9z9z9z", phone: null }]);
+    expect(db.recorded).toEqual([{ phone: null, userId: HIDDEN, username: "hidden.test", chat: HIDDEN }]);
+    expect(db.replies).toEqual([expect.objectContaining({ phone: HIDDEN })]);
   });
 });
 

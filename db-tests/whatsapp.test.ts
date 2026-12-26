@@ -703,3 +703,205 @@ describe("11. webhook events", () => {
     expect(refused.error?.code).toBe("42501");
   });
 });
+
+describe("12. customers with hidden numbers (business-scoped user IDs)", () => {
+  type Inbound = { duplicate: boolean; chat: string; contact: { window_open: boolean; number_hidden: boolean; takeover: boolean } };
+  type Draft = { id: string; phone: string; status: string; version: number; quote_version: number; customer: Record<string, unknown> };
+  // Synthetic IDs shaped like Meta's: a country code, a dot, letters and digits.
+  const hiddenId = () => `PK.${randomUUID().replace(/-/g, "")}`;
+  const inbound = (phone: string | null, userId: string | null, body = "Salam", username: string | null = null) =>
+    worker<Inbound>("select public.whatsapp_record_inbound($1, $2, $3, 'text', $4, 'Test Name', now(), $5, $6) as r",
+      [phone, `wamid.${randomUUID()}`, body, userId, username]);
+  const contactRow = async (phone: string) =>
+    (await db.query(`select phone, user_id, username, profile_name, needs_reply, unread, takeover_by,
+        opted_out_at is not null and (opted_in_at is null or opted_in_at < opted_out_at) as opted_out
+      from public.whatsapp_contacts where phone = $1`, [phone])).rows[0];
+  const messageCount = async (phone: string) =>
+    (await db.query<{ n: number }>("select count(*)::int as n from public.whatsapp_messages where phone = $1", [phone])).rows[0].n;
+  const customer = { name: "Sana Test", city: "Karachi", address: "Flat 4, Block 5, Test Society" };
+
+  it("ID only: one conversation under the ID, with the username; the window and replies work", async () => {
+    const id = hiddenId();
+    const first = await inbound(null, id, "Salam", "hidden.test");
+    expect(first).toMatchObject({ duplicate: false, chat: id, contact: { window_open: true, number_hidden: true } });
+    expect(await contactRow(id)).toMatchObject({ phone: id, user_id: id, username: "hidden.test", profile_name: "Test Name", needs_reply: true, unread: 1 });
+    await inbound(null, id, "Again");
+    expect(await messageCount(id)).toBe(2);
+    const queued = await worker<{ result: string }>("select public.whatsapp_enqueue_reply($1, $2, $3, $4, null) as r",
+      [id, `test:${randomUUID()}`, JSON.stringify({ type: "text", text: "Hi" })]);
+    expect(queued.result).toBe("queued");
+    expect((await db.query("select phone from public.whatsapp_outbox where kind = 'reply' and phone = $1", [id])).rows).toHaveLength(1);
+  });
+
+  it("phone only: exactly as before; both: the phone conversation, with the ID saved", async () => {
+    const phone = randomPhone();
+    const plain = await inbound(phone, null);
+    expect(plain).toMatchObject({ chat: phone, contact: { number_hidden: false } });
+    expect(await contactRow(phone)).toMatchObject({ user_id: null, username: null, unread: 1 });
+
+    const both = randomPhone();
+    const id = hiddenId();
+    expect((await inbound(both, id, "Hi", "both.test")).chat).toBe(both);
+    expect(await contactRow(both)).toMatchObject({ user_id: id, username: "both.test" });
+    expect(await contactRow(id)).toBeUndefined();
+    // Later, the number hidden again: the same conversation.
+    expect((await inbound(null, id)).chat).toBe(both);
+    expect(await messageCount(both)).toBe(2);
+  });
+
+  it("linked later: one conversation, with its history, STOP, takeover, queued replies and draft", async () => {
+    const id = hiddenId();
+    const phone = randomPhone();
+    await inbound(null, id, "Is this available?", "sana");
+    await worker("select public.whatsapp_set_opt_out($1, $2, true) as r", [id]);
+    await admin("select public.admin_whatsapp_takeover($1, true) as r", [id]);
+    await inbound(null, id, "Still there?");
+    const p = await product(700000);
+    let d = await admin<Draft>("select public.admin_whatsapp_save_draft(null, null, $1, $2, $3, $4) as r",
+      ["+923211234567", JSON.stringify([{ sku: p.sku, quantity: 1 }]), JSON.stringify(customer), id]);
+    d = await admin<Draft>("select public.admin_whatsapp_quote_draft($1, $2) as r", [d.id, d.version]);
+    expect(d).toMatchObject({ phone: id, status: "quoted", customer: { phone: "+923211234567" } });
+    const t = randomBytes(24).toString("base64url");
+    expect((await worker<{ result: string }>("select public.whatsapp_issue_token($1, $2, 'accept_quote', null, $3, $4, 60) as r", [sha(t), d.id, id])).result).toBe("issued");
+    const replyKey = `test:${randomUUID()}`;
+    await worker("select public.whatsapp_enqueue_reply($1, $2, $3, $4, null) as r", [id, replyKey, JSON.stringify({ type: "text", text: "Hi" })]);
+
+    // The person now writes with their number visible.
+    const linked = await inbound(phone, id, "My number is visible now");
+    expect(linked.chat).toBe(phone);
+    expect(linked.contact.takeover).toBe(true);
+    expect(await contactRow(id)).toBeUndefined();
+    expect(await contactRow(phone)).toMatchObject({ user_id: id, username: "sana", takeover_by: ADMIN, opted_out: true, needs_reply: true, unread: 3 });
+    expect(await messageCount(phone)).toBe(3);
+    expect(await messageCount(id)).toBe(0);
+    expect((await db.query("select kind from public.whatsapp_consent_events where phone = $1", [phone])).rows).toEqual([{ kind: "opt_out" }]);
+    expect((await db.query("select phone from public.whatsapp_outbox where dedupe_key = $1", [`reply:${replyKey}`])).rows[0].phone).toBe(phone);
+    const moved = (await db.query("select phone, customer ->> 'phone' as delivery from public.whatsapp_order_drafts where id = $1", [d.id])).rows[0];
+    expect(moved).toEqual({ phone, delivery: "+923211234567" });
+    // The quote's button still works from the (now visible) number.
+    const accepted = await worker<{ result: string; draft: { customer: { phone: string } } }>(
+      "select public.whatsapp_accept_quote($1, $2, $3, $4) as r", [sha(t), phone, sha(checkoutKey())]);
+    expect(accepted.result).toBe("accepted");
+    expect(accepted.draft.customer.phone).toBe("+923211234567");
+  });
+
+  it("STOP and START, staff replies, takeover and mark handled work in a hidden-number chat", async () => {
+    const id = hiddenId();
+    await inbound(null, id);
+    await worker("select public.whatsapp_set_opt_out($1, $2, true) as r", [id]);
+    expect(await contactRow(id)).toMatchObject({ opted_out: true });
+    await worker("select public.whatsapp_set_opt_out($1, $2, false) as r", [id]);
+    expect(await contactRow(id)).toMatchObject({ opted_out: false });
+    expect((await db.query("select kind, source from public.whatsapp_consent_events where phone = $1 order by id", [id])).rows)
+      .toEqual([{ kind: "opt_out", source: "whatsapp" }, { kind: "restart", source: "whatsapp" }]);
+
+    expect(await admin("select public.admin_whatsapp_reply($1, $2, 'Ji, bataiye') as r", [id, randomUUID()])).toEqual({ result: "queued" });
+    expect((await db.query("select phone from public.whatsapp_outbox where kind = 'staff_reply' and phone = $1", [id])).rows).toHaveLength(1);
+    expect(await contactRow(id)).toMatchObject({ takeover_by: ADMIN, needs_reply: false, unread: 0 });
+    await admin("select public.admin_whatsapp_takeover($1, false) as r", [id]);
+    expect((await contactRow(id)).takeover_by).toBeNull();
+    await inbound(null, id);
+    expect(await contactRow(id)).toMatchObject({ needs_reply: true, unread: 1 });
+    await admin("select public.admin_whatsapp_mark_read($1) as r", [id]);
+    expect(await contactRow(id)).toMatchObject({ needs_reply: false, unread: 0 });
+  });
+
+  it("orders are never matched to a hidden number", async () => {
+    const order = await placeOrder();
+    const id = hiddenId();
+    await inbound(null, id, order.number);
+    const lookup = await once(null, "select public.whatsapp_lookup_order($1, $2, $3) as r", [WORKER, id, order.number]);
+    expect(lookup.error?.hint).toBe("invalid_phone");
+    const t = randomBytes(24).toString("base64url");
+    expect((await worker<{ result: string }>("select public.whatsapp_issue_token($1, $2, 'confirm_order', $3, null, $4, 60) as r",
+      [sha(t), order.id, id])).result).toBe("not_allowed");
+  });
+
+  it("an assisted order from a hidden-number chat needs a Pakistani delivery number", async () => {
+    const id = hiddenId();
+    await inbound(null, id);
+    const lines = JSON.stringify([{ sku: "WA-1-40", quantity: 1 }]);
+    for (const phone of [null, "+447700900123"]) {
+      const r = await once(ADMIN2, "select public.admin_whatsapp_save_draft(null, null, $1, $2, $3, $4) as r", [phone, lines, JSON.stringify(customer), id]);
+      expect(r.error?.hint, String(phone)).toBe("invalid_phone");
+    }
+    const bad = await once(ADMIN2, "select public.admin_whatsapp_save_draft(null, null, '+923211234567', $1, $2, 'not-an-id') as r", [lines, JSON.stringify(customer)]);
+    expect(bad.error?.hint).toBe("invalid_phone");
+    // The table itself refuses a hidden-number draft without a delivery number.
+    await expect(db.query("insert into public.whatsapp_order_drafts (phone, customer) values ($1, '{}')", [id])).rejects.toThrow(/whatsapp_order_drafts_phone/);
+    // From a phone chat, as before (no p_chat): the number is the delivery number.
+    const d = await admin<Draft>("select public.admin_whatsapp_save_draft(null, null, '+923211234567', $1, $2) as r", [lines, JSON.stringify(customer)]);
+    expect(d.phone).toBe("+923211234567");
+    expect(d.customer).not.toHaveProperty("phone");
+  });
+
+  it("a changed ID keeps the conversation (number hidden, or shared with the new ID)", async () => {
+    const before = hiddenId();
+    const after = hiddenId();
+    await inbound(null, before, "Hi");
+    expect(await worker("select public.whatsapp_identity_changed($1, $2, $3, null) as r", [before, after])).toEqual({ chat: after });
+    expect(await contactRow(before)).toBeUndefined();
+    expect(await contactRow(after)).toMatchObject({ user_id: after, unread: 1 });
+    expect(await messageCount(after)).toBe(1);
+
+    const again = hiddenId();
+    const phone = randomPhone();
+    expect(await worker("select public.whatsapp_identity_changed($1, $2, $3, $4) as r", [after, again, phone])).toEqual({ chat: phone });
+    expect(await contactRow(after)).toBeUndefined();
+    expect(await contactRow(phone)).toMatchObject({ user_id: again, unread: 1 });
+    expect(await messageCount(phone)).toBe(1);
+    const bad = await once(null, "select public.whatsapp_identity_changed($1, 'nope', $2, null) as r", [WORKER, again]);
+    expect(bad.error?.hint).toBe("invalid_user_id");
+  });
+
+  it("messages from one person at the same moment never make two conversations", async () => {
+    const id = hiddenId();
+    const phone = randomPhone();
+    const results = await simultaneously(db, 5, (c, i, wait) =>
+      asRole(c, "anon", null, "select public.whatsapp_record_inbound($1, $2, $3, 'text', 'Hi', null, now(), $4, null) as r",
+        [WORKER, i === 0 ? phone : null, `wamid.${randomUUID()}`, id], wait));
+    expect(results.map((r) => r.status)).toEqual(["fulfilled", "fulfilled", "fulfilled", "fulfilled", "fulfilled"]);
+    expect(await contactRow(id)).toBeUndefined();
+    expect(await contactRow(phone)).toMatchObject({ user_id: id, unread: 5 });
+    expect(await messageCount(phone)).toBe(5);
+  });
+
+  it("messages dropped before this change are recovered from stored events, as needing a reply, with nothing sent", async () => {
+    const id = hiddenId();
+    const seen = hiddenId();
+    const phone = randomPhone();
+    const at = Math.floor(Date.now() / 1000) - 60;
+    const payload = {
+      object: "whatsapp_business_account",
+      entry: [{ id: "waba", changes: [{ field: "messages", value: {
+        metadata: { phone_number_id: "106540352242922" },
+        contacts: [
+          { profile: { name: "Dropped Test", username: "dropped.test" }, user_id: id },
+          { profile: { name: "Seen Test" }, wa_id: phone.slice(1), user_id: seen },
+        ],
+        messages: [
+          { from_user_id: id, id: `wamid.${randomUUID()}`, timestamp: String(at), type: "text", text: { body: "Is this available?" } },
+          { from_user_id: id, id: `wamid.${randomUUID()}`, timestamp: String(at + 1), type: "interactive", interactive: { type: "button_reply", button_reply: { id: "h", title: "Talk to us" } } },
+          // Had a number, so it was answered at the time: only its ID is remembered.
+          { from: phone.slice(1), from_user_id: seen, id: `wamid.${randomUUID()}`, timestamp: String(at), type: "text", text: { body: "Hi" } },
+        ],
+      } }] }],
+    };
+    const eventId = await worker<number>("select public.whatsapp_ingest($1, $2) as r", [JSON.stringify(payload)]);
+    await worker("select public.whatsapp_finish_event($1, $2, null) as r", [eventId]);
+    const queuedBefore = (await db.query<{ n: number }>("select count(*)::int as n from public.whatsapp_outbox")).rows[0].n;
+
+    const recover = async (numberId: string | null = null) =>
+      (await db.query<{ n: number }>("select private.whatsapp_recover_hidden_number_messages($1) as n", [numberId])).rows[0].n;
+    expect(await recover("999")).toBe(0);
+    expect(await recover()).toBe(2);
+    expect(await contactRow(id)).toMatchObject({ user_id: id, username: "dropped.test", profile_name: "Dropped Test", needs_reply: true, unread: 2 });
+    expect((await db.query("select body, direction from public.whatsapp_messages where phone = $1 order by id", [id])).rows)
+      .toEqual([{ body: "Is this available?", direction: "in" }, { body: "[Talk to us]", direction: "in" }]);
+    expect(await contactRow(phone)).toMatchObject({ user_id: seen });
+    expect((await db.query<{ n: number }>("select count(*)::int as n from public.whatsapp_outbox")).rows[0].n).toBe(queuedBefore);
+    // Safe to run again.
+    expect(await recover()).toBe(0);
+    expect(await contactRow(id)).toMatchObject({ unread: 2 });
+  });
+});

@@ -9,6 +9,8 @@ import { createDatabase, MIGRATIONS, migrationSteps, read, type TestDatabase } f
  */
 
 const WHATSAPP = "supabase/migrations/20261221120000_whatsapp.sql";
+// The newest WhatsApp migration: the rollback must undo everything up to it.
+const LATEST = "supabase/migrations/20261226120000_whatsapp_hidden_numbers.sql";
 
 async function shape(db: TestDatabase) {
   const functions = await db.query<{ f: string }>(`
@@ -27,9 +29,10 @@ async function shape(db: TestDatabase) {
 
 it("puts the database back as it was before WhatsApp, keeping order history", { timeout: 240_000 }, async () => {
   expect(MIGRATIONS).toContain(WHATSAPP);
+  expect(MIGRATIONS).toContain(LATEST);
   // One after the other: the Supabase stand-in creates cluster-wide roles.
   const before = await createDatabase("wa_before", migrationSteps().filter(([name]) => name < WHATSAPP), 4);
-  const after = await createDatabase("wa_after", [...migrationSteps().filter(([name]) => name <= "supabase/migrations/20261222120000_website_order_receipts.sql"), ["rollback", read("supabase/setup/whatsapp_rollback.sql")]], 4);
+  const after = await createDatabase("wa_after", [...migrationSteps().filter(([name]) => name <= LATEST), ["rollback", read("supabase/setup/whatsapp_rollback.sql")]], 4);
   try {
     const [a, b] = await Promise.all([shape(before), shape(after)]);
     expect(b.tables).toEqual(a.tables);

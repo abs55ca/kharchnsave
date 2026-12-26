@@ -177,6 +177,9 @@ export const COPY = {
   quoteChanged:
     "Maaf kijiye, quote ke baad qeemat ya availability badal gayi hai, is liye order nahi bana. Hum aap ko naya quote bhejenge.",
   quoteProblem: "Order abhi nahi ban saka. Hamari team jald aap se baat karegi.",
+  // The number is hidden (WhatsApp username): an order can't be matched, so a person helps.
+  hiddenNumberOrder:
+    "Shukriya! Aap ka WhatsApp number hamein nazar nahi aata, is liye hum yahan order ki tafseel nahi bata sakte. Hamari team jald aap se yahin baat karegi.",
 } as const;
 
 /** The status answer for a verified sender. Never claims "out for delivery" (no verified same-day event exists). */
@@ -284,7 +287,8 @@ export type DraftContext = {
   id: string;
   status: string;
   lines: { sku: string; quantity: number }[];
-  customer: { name?: string | null; city?: string | null; address?: string | null; landmark?: string | null; note?: string | null };
+  /** phone: the delivery number staff entered, for a chat whose number is hidden. */
+  customer: { name?: string | null; phone?: string | null; city?: string | null; address?: string | null; landmark?: string | null; note?: string | null };
   quote: DraftQuote | null;
   quote_version: number;
 };

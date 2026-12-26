@@ -59,6 +59,7 @@
  */
 
 import { SITE_ORIGIN } from "@/lib/links";
+import { isUserId } from "./phone";
 
 export type WhatsAppProviderName = "cloud" | "mock";
 
@@ -210,6 +211,8 @@ export function getWhatsAppConfig(env: Record<string, string | undefined> = proc
 /** Whether a message may go to this number now: everyone once live, otherwise only the test phones. */
 export function recipientAllowed(c: Pick<WhatsAppConfig, "recipients">, phone: string): boolean {
   if (c.recipients.allowAll) return true;
+  // A hidden number (a business-scoped user ID) can't be on the test list: nothing goes to one while testing.
+  if (isUserId(phone)) return false;
   const e164 = phone.startsWith("+") ? phone : `+${phone}`;
   return c.recipients.test.includes(e164);
 }

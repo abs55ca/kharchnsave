@@ -14,7 +14,7 @@ import {
   type Button,
   type OrderContext,
 } from "./messages";
-import { maskPhone } from "./phone";
+import { addressLabel } from "./phone";
 import { describe, type OutboundMessage, type SendOutcome, type WhatsAppProvider } from "./provider";
 import { newButtonToken } from "./signature";
 
@@ -221,7 +221,7 @@ async function runJob(job: Job, deps: WorkerDeps, summary: WorkerSummary): Promi
   }
   // Testing: only the listed test phones ever receive anything.
   if (!recipientAllowed(deps.config, p.send.to)) {
-    await finish({ outcome: "skipped", error: `Not sent: ${maskPhone(p.send.to)} isn't a test recipient (WHATSAPP_TEST_RECIPIENTS).`, fallback: await fallback() });
+    await finish({ outcome: "skipped", error: `Not sent: ${addressLabel(p.send.to)} isn't a test recipient (WHATSAPP_TEST_RECIPIENTS).`, fallback: await fallback() });
     summary.skipped++;
     return;
   }

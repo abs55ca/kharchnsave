@@ -145,16 +145,17 @@ from public.order_number_seq;
 -- Permissions
 -- ---------------------------------------------------------------------------
 
--- The five guest checkout functions, plus the affiliate link check
--- (20261216120000_affiliate_links.sql), which answers only for a valid token.
-select ord_tests.returns('anon can execute exactly the six guest functions in public (WhatsApp listed separately)',
+-- The five guest checkout functions, the affiliate link check
+-- (20261216120000_affiliate_links.sql), which answers only for a valid token,
+-- and website checkout (20261222120000_website_order_receipts.sql).
+select ord_tests.returns('anon can execute exactly the seven guest functions in public (WhatsApp listed separately)',
   $q$ select string_agg(p.proname, ', ' order by p.proname) from pg_proc p
       where p.pronamespace = 'public'::regnamespace and p.prorettype <> 'event_trigger'::regtype
         and p.proname not like 'whatsapp\_%'
         and has_function_privilege('anon', p.oid, 'EXECUTE') $q$,
-  'affiliate_link, checkout_register_attempt, checkout_resolve, get_customer_order, place_cod_order, quote_order');
+  'affiliate_link, checkout_register_attempt, checkout_resolve, get_customer_order, place_cod_order, place_website_order, quote_order');
 
--- WhatsApp (20261221120000_whatsapp.sql): each one refuses a caller without
+-- WhatsApp (20261221120000_whatsapp.sql, 20261226120000_whatsapp_hidden_numbers.sql): each one refuses a caller without
 -- the WhatsApp worker secret, or (the two preference functions) the checkout
 -- gateway secret and the order's private key.
 select ord_tests.returns('anon can execute exactly these WhatsApp functions',
@@ -163,7 +164,7 @@ select ord_tests.returns('anon can execute exactly these WhatsApp functions',
         and has_function_privilege('anon', p.oid, 'EXECUTE') $q$,
   'whatsapp_accept_quote, whatsapp_claim_events, whatsapp_claim_outbox, whatsapp_confirm_order, '
   'whatsapp_draft_needs_requote, whatsapp_enqueue_reply, whatsapp_finish_event, whatsapp_finish_outbox, '
-  'whatsapp_heartbeat, whatsapp_ingest, whatsapp_issue_token, whatsapp_lookup_order, whatsapp_order_preference, '
+  'whatsapp_heartbeat, whatsapp_identity_changed, whatsapp_ingest, whatsapp_issue_token, whatsapp_lookup_order, whatsapp_order_preference, '
   'whatsapp_purge, whatsapp_record_inbound, whatsapp_record_status, whatsapp_request_human, whatsapp_set_opt_out, '
   'whatsapp_set_order_preference, whatsapp_worker_status');
 

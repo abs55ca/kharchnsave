@@ -32,8 +32,11 @@ export type OutboxRow = {
   updated_at: string;
 };
 
+/** phone: the conversation (E.164, or the business-scoped user ID when the number is hidden). */
 export type ContactRow = {
   phone: string;
+  user_id?: string | null;
+  username?: string | null;
   profile_name: string | null;
   last_inbound_at: string | null;
   last_message_at: string | null;
@@ -66,7 +69,8 @@ export type DraftRow = {
   phone: string;
   status: "draft" | "quoted" | "accepted" | "placed" | "cancelled";
   lines: { sku: string; quantity: number }[];
-  customer: { name?: string | null; city?: string | null; address?: string | null; landmark?: string | null; note?: string | null };
+  /** phone: the delivery number, for a draft from a chat whose number is hidden. */
+  customer: { name?: string | null; phone?: string | null; city?: string | null; address?: string | null; landmark?: string | null; note?: string | null };
   quote: (DraftQuote & { stale_reason?: string }) | null;
   quote_version: number;
   quoted_at: string | null;

@@ -10,6 +10,7 @@ import { normalizePakistanMobile } from "@/lib/checkout/input";
 import { getWhatsAppConfig, workerEnabled } from "@/lib/whatsapp/config";
 import { supabaseWhatsAppDb, type DraftView } from "@/lib/whatsapp/db";
 import { placeAcceptedDraft } from "@/lib/whatsapp/inbound";
+import { isChatAddress, isUserId } from "@/lib/whatsapp/phone";
 import { kickWhatsAppWorker } from "@/lib/whatsapp/runtime";
 import { byteaHex, draftCheckoutKey } from "@/lib/whatsapp/signature";
 
@@ -26,7 +27,6 @@ const text = (formData: FormData, name: string) => {
   const value = formData.get(name);
   return typeof value === "string" ? value.trim() : "";
 };
-const PHONE = /^\+[1-9]\d{7,14}$/;
 
 /** "KNS-1-42 x2" / "KNS-1-42" per line → [{ sku, quantity }], or an error. */
 export async function parseDraftLines(value: string): Promise<{ sku: string; quantity: number }[] | string> {
@@ -72,7 +72,7 @@ export async function whatsappAction(_previous: WhatsAppActionState, formData: F
     let message = "Saved.";
     switch (action) {
       case "reply": {
-        if (!PHONE.test(phone) || !UUID_PATTERN.test(requestId)) return { ok: false, message: "This form is out of date. Reload the page." };
+        if (!isChatAddress(phone) || !UUID_PATTERN.test(requestId)) return { ok: false, message: "This form is out of date. Reload the page." };
         const r = await run("admin_whatsapp_reply", { p_phone: phone, p_request_id: requestId, p_text: text(formData, "text") });
         queued = r?.result === "queued";
         message = queued ? "Queued: it goes out within a minute. Automatic replies are paused for this chat." : "Already sent.";
@@ -80,12 +80,12 @@ export async function whatsappAction(_previous: WhatsAppActionState, formData: F
       }
       case "takeover":
       case "resume":
-        if (!PHONE.test(phone)) return { ok: false, message: "This form is out of date. Reload the page." };
+        if (!isChatAddress(phone)) return { ok: false, message: "This form is out of date. Reload the page." };
         await run("admin_whatsapp_takeover", { p_phone: phone, p_take: action === "takeover" });
         message = action === "takeover" ? "You’ve taken over: automatic replies are paused for this chat." : "Handed back to automatic replies.";
         break;
       case "read":
-        if (!PHONE.test(phone)) return { ok: false, message: "This form is out of date. Reload the page." };
+        if (!isChatAddress(phone)) return { ok: false, message: "This form is out of date. Reload the page." };
         await run("admin_whatsapp_mark_read", { p_phone: phone });
         message = "Marked as handled.";
         break;
@@ -108,8 +108,18 @@ export async function whatsappAction(_previous: WhatsAppActionState, formData: F
         message = "Settings saved.";
         break;
       case "draft_save": {
+        // From a chat whose number is hidden, the draft stays with that chat and the number typed here is for delivery.
+        const chat = text(formData, "chat");
+        if (chat && !isUserId(chat)) return { ok: false, message: "This form is out of date. Reload the page." };
         const normalised = normalizePakistanMobile(phone);
-        if (!normalised) return { ok: false, message: "Enter the customer’s Pakistani mobile number (it’s used for delivery)." };
+        if (!normalised) {
+          return {
+            ok: false,
+            message: chat
+              ? "This customer’s number is hidden on WhatsApp. Ask them for a Pakistani mobile number for delivery and enter it."
+              : "Enter the customer’s Pakistani mobile number (it’s used for delivery).",
+          };
+        }
         const lines = await parseDraftLines(text(formData, "lines"));
         if (typeof lines === "string") return { ok: false, message: lines };
         const customer = {
@@ -122,6 +132,7 @@ export async function whatsappAction(_previous: WhatsAppActionState, formData: F
           p_phone: normalised,
           p_lines: lines,
           p_customer: customer,
+          ...(chat ? { p_chat: chat } : {}),
         });
         message = "Draft saved. Get a quote next.";
         break;

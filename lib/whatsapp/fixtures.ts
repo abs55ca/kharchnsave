@@ -36,7 +36,10 @@ export function sampleOrder(over: Partial<OrderContext> = {}): OrderContext {
 }
 
 /** A payload shaped like Meta's (synthetic numbers and ids). */
-export function samplePayload(over: { waba?: string; phoneId?: string; messages?: unknown[]; statuses?: unknown[] } = {}) {
+/** A synthetic business-scoped user ID (a customer whose number is hidden). */
+export const HIDDEN = "PK.1a2b3c4d5e6f7a8b9c0d";
+
+export function samplePayload(over: { waba?: string; phoneId?: string; messages?: unknown[]; statuses?: unknown[]; contacts?: unknown[] } = {}) {
   return {
     object: "whatsapp_business_account",
     entry: [
@@ -48,7 +51,7 @@ export function samplePayload(over: { waba?: string; phoneId?: string; messages?
             value: {
               messaging_product: "whatsapp",
               metadata: { display_phone_number: "15550000000", phone_number_id: over.phoneId ?? IDS.phoneNumberId },
-              contacts: [{ profile: { name: "Test Customer" }, wa_id: "923001234567" }],
+              contacts: over.contacts ?? [{ profile: { name: "Test Customer" }, wa_id: "923001234567" }],
               ...(over.messages ? { messages: over.messages } : {}),
               ...(over.statuses ? { statuses: over.statuses } : {}),
             },

@@ -13,7 +13,15 @@ import { byteaHex } from "./signature";
  * caller decides what to do. Errors are reported by code only.
  */
 
-export type Contact = { phone: string; window_open: boolean; last_inbound_at: string | null; opted_out: boolean; takeover: boolean };
+/** phone: the conversation (E.164, or the BSUID when the number is hidden). */
+export type Contact = {
+  phone: string;
+  window_open: boolean;
+  last_inbound_at: string | null;
+  opted_out: boolean;
+  takeover: boolean;
+  number_hidden?: boolean;
+};
 
 export type Job = {
   id: number;
@@ -48,9 +56,19 @@ export interface WhatsAppDb {
   ingest(payload: unknown): Promise<number>;
   claimEvents(limit: number): Promise<{ id: number; payload: unknown }[]>;
   finishEvent(id: number, error: string | null): Promise<void>;
-  recordInbound(m: { phone: string; providerId: string; kind: string; body: string | null; profileName: string | null; sentAt: string | null }): Promise<
-    { duplicate: true } | { duplicate: false; message_id: number; contact: Contact; auto_replies: boolean }
-  >;
+  /** From a phone number, a BSUID or both. chat: the conversation every reply and action must use. */
+  recordInbound(m: {
+    phone: string | null;
+    userId: string | null;
+    username: string | null;
+    providerId: string;
+    kind: string;
+    body: string | null;
+    profileName: string | null;
+    sentAt: string | null;
+  }): Promise<{ duplicate: true } | { duplicate: false; message_id: number; chat: string; contact: Contact; auto_replies: boolean }>;
+  /** A person's BSUID changed: their conversation carries on under the new one. */
+  identityChanged(previousUserId: string, userId: string, phone: string | null): Promise<{ chat: string }>;
   setOptOut(phone: string, out: boolean): Promise<{ cancelled: number }>;
   lookupOrder(phone: string, reference: string): Promise<{ result: "found"; order: OrderContext } | { result: "not_verified" | "rate_limited" }>;
   issueToken(t: { hash: Buffer; action: "confirm_order" | "accept_quote"; orderId?: string | null; draftId?: string | null; phone: string; ttlMinutes: number }): Promise<{ result: "issued" | "not_allowed" }>;
@@ -93,7 +111,10 @@ export function supabaseWhatsAppDb(workerSecret: string, checkoutSecret: string 
     recordInbound: (m) =>
       rpc("whatsapp_record_inbound", {
         p_phone: m.phone, p_provider_id: m.providerId, p_kind: m.kind, p_body: m.body, p_profile_name: m.profileName, p_sent_at: m.sentAt,
+        p_user_id: m.userId, p_username: m.username,
       }),
+    identityChanged: (previousUserId, userId, phone) =>
+      rpc("whatsapp_identity_changed", { p_previous_user_id: previousUserId, p_user_id: userId, p_phone: phone }),
     setOptOut: (phone, out) => rpc("whatsapp_set_opt_out", { p_phone: phone, p_out: out }),
     lookupOrder: (phone, reference) => rpc("whatsapp_lookup_order", { p_phone: phone, p_order_number: reference }),
     issueToken: (t) =>

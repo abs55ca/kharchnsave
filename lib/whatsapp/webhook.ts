@@ -1,4 +1,4 @@
-import { fromWaId } from "./phone";
+import { fromUserId, fromWaId } from "./phone";
 
 /*
  * Reads Meta's webhook payload (object "whatsapp_business_account"). Only
@@ -8,7 +8,12 @@ import { fromWaId } from "./phone";
 
 export type InboundMessage = {
   id: string;
+  /** The sender: their phone number (E.164) when WhatsApp shares it, otherwise their BSUID. */
   from: string;
+  /** WhatsApp's business-scoped user ID for the sender, when given (also when the number is). */
+  userId: string | null;
+  /** The sender's WhatsApp username, when they have one. */
+  username: string | null;
   profileName: string | null;
   sentAt: string | null;
   kind: "text" | "button" | "other";
@@ -24,13 +29,21 @@ export type StatusUpdate = {
   errorCode: string | null;
 };
 
+/** WhatsApp says a person's BSUID changed (a new number, or the number can no longer be shared). */
+export type IdentityChange = { previousUserId: string; userId: string; phone: string | null };
+
 /**
- * withoutPhone: messages from people Meta identifies only by a business-scoped
- * user ID (WhatsApp usernames, from 2026) with no phone number. Orders are
- * matched by phone, so these can't be answered automatically; they are
- * counted (never stored) so staff know to look in WhatsApp itself.
+ * Messages come from a phone number, a business-scoped user ID (people with
+ * a WhatsApp username may hide their number) or both. unidentified counts
+ * messages with neither (never stored).
  */
-export type ParsedWebhook = { messages: InboundMessage[]; statuses: StatusUpdate[]; ignored: number; withoutPhone: number };
+export type ParsedWebhook = {
+  messages: InboundMessage[];
+  statuses: StatusUpdate[];
+  identityChanges: IdentityChange[];
+  ignored: number;
+  unidentified: number;
+};
 
 type Json = Record<string, unknown>;
 const obj = (v: unknown): Json | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : null);
@@ -43,7 +56,7 @@ function unixToIso(v: unknown): string | null {
 }
 
 export function parseWebhook(payload: unknown, expected: { wabaId: string | null; phoneNumberId: string | null }): ParsedWebhook {
-  const out: ParsedWebhook = { messages: [], statuses: [], ignored: 0, withoutPhone: 0 };
+  const out: ParsedWebhook = { messages: [], statuses: [], identityChanges: [], ignored: 0, unidentified: 0 };
   const root = obj(payload);
   if (!root || root.object !== "whatsapp_business_account") return { ...out, ignored: 1 };
 
@@ -65,25 +78,42 @@ export function parseWebhook(payload: unknown, expected: { wabaId: string | null
         out.ignored++;
         continue;
       }
-      const names = new Map<string, string>();
+      // Profiles by phone (wa_id) and by BSUID (user_id): either may be missing.
+      const profiles = new Map<string, { name: string | null; username: string | null }>();
       for (const contact of arr(value.contacts)) {
         const k = obj(contact);
-        const name = str(obj(k?.profile)?.name, 120);
-        if (typeof k?.wa_id === "string" && name) names.set(k.wa_id, name);
+        const profile = obj(k?.profile);
+        const p = { name: str(profile?.name, 120), username: str(profile?.username, 120) };
+        if (typeof k?.wa_id === "string") profiles.set(`wa:${k.wa_id}`, p);
+        if (typeof k?.user_id === "string") profiles.set(`id:${k.user_id}`, p);
       }
       for (const message of arr(value.messages)) {
         const m = obj(message);
         const id = str(m?.id, 200);
-        const from = fromWaId(m?.from);
         if (!m || !id) {
           out.ignored++;
           continue;
         }
-        if (!from) {
-          out.withoutPhone++;
+        if (m.type === "system") {
+          // Not something the customer wrote. A changed BSUID keeps the conversation together.
+          const sys = obj(m.system);
+          const previousUserId = fromUserId(sys?.previous_user_id);
+          const userId = fromUserId(sys?.user_id);
+          if (previousUserId && userId) out.identityChanges.push({ previousUserId, userId, phone: fromWaId(sys?.wa_id) });
+          else out.ignored++;
           continue;
         }
-        const base = { id, from, profileName: names.get(m.from as string) ?? null, sentAt: unixToIso(m.timestamp) };
+        const phone = fromWaId(m.from);
+        const userId = fromUserId(m.from_user_id);
+        const from = phone ?? userId;
+        if (!from) {
+          out.unidentified++;
+          continue;
+        }
+        const profile = (phone ? profiles.get(`wa:${m.from}`) : undefined) ?? (userId ? profiles.get(`id:${userId}`) : undefined);
+        const base = {
+          id, from, userId, username: profile?.username ?? null, profileName: profile?.name ?? null, sentAt: unixToIso(m.timestamp),
+        };
         const interactive = obj(m.interactive);
         const buttonReply = obj(interactive?.button_reply);
         if (m.type === "text") {

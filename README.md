@@ -2341,7 +2341,9 @@ Meta (see [Verification status](#whatsapp-verification-status)).
 - **In the chat** (Roman Urdu): sending an order number gives its status, but only from the phone
   number on the order. Any other number gets the same neutral answer, and lookups are limited to
   10 per 10 minutes per number. It never says "out for delivery" (no courier feed confirms that).
-  STOP stops updates; START turns them back on.
+  STOP stops updates; START turns them back on. Customers whose number is hidden (WhatsApp
+  usernames) are answered too, but never about an order: see
+  [Customers with hidden numbers](#customers-with-hidden-numbers).
 - **Website checkout** confirms each order immediately, even without WhatsApp. Opted-in
   customers get a receipt without buttons. Within the 24-hour customer service window the
   worker sends text. Otherwise it needs the approved utility template below. A missing
@@ -2368,7 +2370,8 @@ Meta (see [Verification status](#whatsapp-verification-status)).
   courier's site (`lib/whatsapp/tracking.ts`; add more with `WHATSAPP_TRACKING_HOSTS`).
 - **`/admin/whatsapp`:**
   - **Inbox:** conversations, reply within the 24-hour window, take over (pauses automatic
-    replies), hand back, mark handled.
+    replies), hand back, mark handled. A customer whose number is hidden shows with their
+    profile name or username and "number hidden".
   - **Drafts (assisted orders):** type SKUs and quantities, get a live quote, send it. The order
     is placed only when the customer taps **Accept quote**, or when staff record that they clearly
     accepted. It uses the checkout's own stock and price rules, and is marked "WhatsApp order".
@@ -2393,6 +2396,37 @@ Meta (see [Verification status](#whatsapp-verification-status)).
   answered once. Delivery statuses only move forward (sent → delivered → read).
 - Logs carry no tokens, message text, phones or addresses. Message text is cleared after
   `WHATSAPP_RETENTION_DAYS` (default 180).
+
+### Customers with hidden numbers
+
+People with a WhatsApp username can write without sharing their phone number. Meta then gives a
+business-scoped user ID (BSUID, e.g. `US.13491208655302741918`) in `messages[].from_user_id` and
+`contacts[].user_id`, and may leave out `from` and `wa_id`
+([Meta's guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids)).
+`supabase/migrations/20261226120000_whatsapp_hidden_numbers.sql` handles them:
+
+- **One conversation per person.** With a number, the conversation is the number and the BSUID is
+  saved with it. Without one, it is the BSUID (or the number it was seen with before). When a
+  hidden-number customer later writes with their number, the two conversations become one: the
+  messages, STOP / START, a staff takeover, queued replies and drafts all move to the number.
+- **Replies** go to the BSUID as `"recipient"`, with no `"to"` (Meta uses `"to"` if both are
+  sent). Menu, STOP / START, buttons, the 24-hour window, staff replies, takeover and "mark handled"
+  work as for anyone.
+- **Orders are matched by phone number only.** When a message without the customer's number asks
+  about an order (an order number, or "Track my order"), the customer is told in Roman Urdu that
+  the team will reply in the chat, and the chat is marked "asked for a person". Nothing about any
+  order is looked up or shown, even if the chat was linked to a number earlier.
+- **Assisted orders** from such a chat need a Pakistani delivery number, typed by staff in the
+  draft. The quote still goes to the chat.
+- **Testing mode:** a hidden number can't be on `WHATSAPP_TEST_RECIPIENTS`, so it never receives
+  anything until `WHATSAPP_ALLOW_ALL_RECIPIENTS=true`.
+- **WhatsApp changes the BSUID** when someone changes number. Its "system" message moves the
+  conversation to the new ID (or number); it isn't treated as a customer message.
+- **Messages dropped earlier:** before this change such messages were ignored. Meta's raw webhook
+  payloads are kept for 7 days after processing, so the migration recovers recent ones into the
+  inbox as "needs a reply", with no automatic answer. Run it again after the deploy if needed:
+  `select private.whatsapp_recover_hidden_number_messages();` (safe to repeat; pass the
+  `WHATSAPP_PHONE_NUMBER_ID` as text to limit it to one business number).
 
 ### Settings (Netlify environment)
 
@@ -2430,6 +2464,8 @@ Unless `WHATSAPP_ALLOW_ALL_RECIPIENTS=true`, the site is in **testing mode**:
 - A message for anyone else is marked "Not sent: •••1234 isn't a test recipient" and never
   retried. The owner alert falls back to the order email as usual; checkout is never affected.
 - `WHATSAPP_STAFF_RECIPIENT` must be in the list (Settings warns if it isn't).
+- A customer whose number is hidden (a WhatsApp username) can't be listed, so they never receive
+  anything in testing mode. Their messages still reach the inbox.
 - Until the business templates are approved, `WHATSAPP_TEST_TEMPLATE` (Meta's `hello_world`) is
   sent in their place when a template is needed (outside the 24-hour window), so you can see a
   message arrive. Inside the window the real text is sent.
@@ -2441,7 +2477,8 @@ under WhatsApp → API Setup → "To". Anything else fails with error 131030, wh
 ### Setup and rollout (owner)
 
 1. **Database:** apply `supabase/migrations/20261221120000_whatsapp.sql` (SQL Editor, as with
-   earlier migrations), then apply `supabase/migrations/20261222120000_website_order_receipts.sql` before deploying the website.
+   earlier migrations), then apply `supabase/migrations/20261222120000_website_order_receipts.sql`
+   and `supabase/migrations/20261226120000_whatsapp_hidden_numbers.sql` before deploying the website.
 2. **Worker secret:** run `node scripts/whatsapp-worker-key.mjs`. It writes
    `WHATSAPP_WORKER_SECRET` and `WHATSAPP_VERIFY_TOKEN` to `.env.local` and prints an `insert into
    private.whatsapp_gateway_keys …` statement. Run that statement in the SQL Editor.
@@ -2509,9 +2546,9 @@ If incoming messages don't reach staging while the app is in Development mode, c
 fields and the subscription first (the check script shows both); Meta's own "Test" button sends a
 sample to the callback URL.
 
-**Limit:** WhatsApp usernames (2026) let people message without sharing their number; such
-messages arrive without a phone number. They are logged as "without a phone number" and not
-answered automatically: reply in WhatsApp.
+**WhatsApp usernames:** people who hide their number are handled like anyone else, except that
+they are never told anything about an order. See
+[Customers with hidden numbers](#customers-with-hidden-numbers).
 
 ### Meta setup (step by step)
 
@@ -2572,7 +2609,7 @@ Meta asks for a sample value for each variable; a variable may not start or end 
 1. Turn the flags off, then redeploy the website version from before WhatsApp.
 2. Run `supabase/setup/whatsapp_rollback.sql` in the SQL Editor (export
    `public.whatsapp_consent_events` first if you want to keep the consent records). It removes every
-   WhatsApp table, function and trigger and restores `admin_confirm_order` and `admin_dispatch_order`
+   WhatsApp table, function and trigger (including those of the later WhatsApp migrations) and restores `admin_confirm_order` and `admin_dispatch_order`
    exactly as before. It keeps `orders.source`, `orders.tracking_url` and the order-history kinds
    `tracking_updated` / `whatsapp`, which are harmless; an optional block at the end removes them
    if no history uses them. `db-tests/whatsapp-rollback.test.ts` checks the result matches a
@@ -2582,10 +2619,12 @@ Meta asks for a sample value for each variable; a variable may not start or end 
 
 - `npx vitest run lib/whatsapp`: config, links, signatures, webhook parsing, messages, the Graph
   request and error classes, and the worker (retries, uncertain sends, fallbacks) against a fake
-  database.
+  database. Hidden numbers: ID only, phone only, both, linked later, STOP, order questions refused,
+  testing mode, and that `"to"` is never sent with `"recipient"`.
 - `npm run test:db`: `db-tests/whatsapp.test.ts` (alerts written with the order, preferences,
   permissions and row security, simultaneous workers, retries, statuses, STOP, lookups and their
-  limit, button confirmation, tracking, assisted orders, webhook events, purging) and
+  limit, button confirmation, tracking, assisted orders, webhook events, purging, hidden numbers:
+  linking, merging, staff actions, changed IDs, simultaneous messages, recovery) and
   `db-tests/whatsapp-rollback.test.ts`.
 - `E2E_SPECS=e2e/whatsapp-local.spec.ts node scripts/e2e-checkout-local.mjs`: the real pages,
   webhook and worker in a browser, sending to a local stand-in for Meta's Graph API (nothing leaves

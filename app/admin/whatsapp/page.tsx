@@ -24,7 +24,7 @@ import {
 import { getAdminPageClient } from "@/lib/auth/admin";
 import { formatPrice } from "@/lib/format";
 import { getWhatsAppConfig, type WhatsAppConfig } from "@/lib/whatsapp/config";
-import { maskPhone } from "@/lib/whatsapp/phone";
+import { chatDetail, chatName, isChatAddress, isUserId, maskPhone } from "@/lib/whatsapp/phone";
 
 export const metadata: Metadata = {
   title: "WhatsApp",
@@ -60,7 +60,8 @@ async function WhatsApp({ searchParams }: { searchParams: SearchParams }) {
   const query = await searchParams;
   const rawTab = one(query.tab);
   const tab: Tab = rawTab in TABS ? (rawTab as Tab) : "inbox";
-  const phone = /^\+[1-9]\d{7,14}$/.test(one(query.phone)) ? one(query.phone) : null;
+  // A conversation: a phone number, or a business-scoped user ID when the number is hidden.
+  const phone = isChatAddress(one(query.phone)) ? one(query.phone) : null;
   const href = `/admin/whatsapp?tab=${tab}${phone ? `&phone=${encodeURIComponent(phone)}` : ""}`;
   const { access, supabase } = await getAdminPageClient(href);
   if (!supabase) return <AccessNotice access={access} retryHref={href} />;
@@ -185,11 +186,11 @@ function Inbox({
                   className={`block px-3 py-2.5 text-sm ${c.phone === phone ? "bg-cream" : "hover:bg-cream"}`}
                 >
                   <span className="flex items-center justify-between gap-2">
-                    <span className="truncate font-semibold">{c.profile_name ?? c.phone}</span>
+                    <span className="truncate font-semibold">{chatName(c)}</span>
                     {c.unread > 0 ? <span className="rounded-full bg-forest px-2 text-xs font-bold text-white">{c.unread}</span> : null}
                   </span>
                   <span className="block text-xs text-muted">
-                    {c.phone} · {when(c.last_message_at)}
+                    {chatDetail(c)} · {when(c.last_message_at)}
                     {c.handoff_requested_at && c.needs_reply ? " · asked for a person" : ""}
                     {c.takeover_by ? " · staff handling" : ""}
                   </span>
@@ -212,9 +213,9 @@ function Conversation({ phone, convo, config }: { phone: string; convo: Awaited<
     <section aria-labelledby="convo-heading" className="space-y-5" data-testid="conversation">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id="convo-heading" className="text-lg font-bold">{c?.profile_name ?? phone}</h2>
+          <h2 id="convo-heading" className="text-lg font-bold">{chatName(c ?? { phone })}</h2>
           <p className="text-sm text-muted">
-            {phone} · window {open ? `open until ${when(new Date(Date.parse(c!.last_inbound_at!) + 24 * 3600_000).toISOString())}` : "closed"}
+            {chatDetail(c ?? { phone })} · window {open ? `open until ${when(new Date(Date.parse(c!.last_inbound_at!) + 24 * 3600_000).toISOString())}` : "closed"}
             {optedOut(c) ? " · said STOP" : ""}
           </p>
         </div>
@@ -280,7 +281,10 @@ function Conversation({ phone, convo, config }: { phone: string; convo: Awaited<
 
 function DraftEditor({ phone, draft, open }: { phone: string; draft: DraftRow | null; open: boolean }) {
   const d = draft;
-  const pk = phone.startsWith("+923") ? `0${phone.slice(3)}` : "";
+  // A hidden number: the draft stays with this chat, and staff must enter the delivery number.
+  const hidden = isUserId(phone);
+  const local = (e164: string | null | undefined) => (e164?.startsWith("+923") ? `0${e164.slice(3)}` : "");
+  const pk = d ? local(d.customer.phone ?? d.phone) : hidden ? "" : local(phone);
   return (
     <section aria-labelledby="draft-heading" className="rounded-lg border border-line p-4 text-sm" data-testid="draft-editor">
       <h3 id="draft-heading" className="font-bold">{d ? `Order draft (${d.status})` : "Start an order from this chat"}</h3>
@@ -292,7 +296,7 @@ function DraftEditor({ phone, draft, open }: { phone: string; draft: DraftRow | 
       ) : null}
       <WhatsAppActionForm
         action="draft_save"
-        fields={{ draftId: d?.id ?? "", version: d?.version ?? "" }}
+        fields={{ draftId: d?.id ?? "", version: d?.version ?? "", ...(hidden ? { chat: phone } : {}) }}
         submitLabel={d ? "Save changes" : "Create draft"}
         className="mt-3 space-y-3"
       >
@@ -304,7 +308,10 @@ function DraftEditor({ phone, draft, open }: { phone: string; draft: DraftRow | 
           </div>
           <div>
             <label className={LABEL} htmlFor="d-phone">Mobile number (delivery)</label>
-            <input id="d-phone" name="phone" className={`${INPUT} h-10`} defaultValue={d ? `0${d.phone.slice(3)}` : pk} required />
+            <input id="d-phone" name="phone" className={`${INPUT} h-10`} defaultValue={pk} required aria-describedby={hidden ? "d-phone-hint" : undefined} />
+            {hidden ? (
+              <p id="d-phone-hint" className="mt-1 text-xs text-muted">This customer’s number is hidden on WhatsApp: ask them for it.</p>
+            ) : null}
           </div>
           <div>
             <label className={LABEL} htmlFor="d-name">Name</label>
@@ -397,7 +404,7 @@ function Drafts({ drafts }: { drafts: DraftRow[] }) {
       {drafts.map((d) => (
         <li key={d.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
           <span>
-            <span className="font-semibold">{d.customer.name || d.phone}</span>
+            <span className="font-semibold">{d.customer.name || (isUserId(d.phone) ? "Number hidden" : d.phone)}</span>
             <span className="text-muted"> · {d.lines.length} item(s) · {d.status}{d.quote ? ` · ${rupees(d.quote.total_paisa)}` : ""} · {when(d.updated_at)}</span>
           </span>
           <Link href={`/admin/whatsapp?tab=inbox&phone=${encodeURIComponent(d.phone)}`} className="font-semibold text-forest link-underline">Open</Link>

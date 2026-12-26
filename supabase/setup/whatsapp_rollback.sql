@@ -1,4 +1,7 @@
--- Rolls back supabase/migrations/20261221120000_whatsapp.sql (README, "WhatsApp → Rollback").
+-- Rolls back supabase/migrations/20261221120000_whatsapp.sql (README, "WhatsApp → Rollback"),
+-- with the later WhatsApp migrations: 20261222120000_website_order_receipts.sql
+-- and 20261226120000_whatsapp_hidden_numbers.sql (hidden-number customers:
+-- their columns go with the tables, their functions with the rest below).
 --
 -- FIRST turn the WhatsApp flags off and redeploy the website version from
 -- before WhatsApp: the newer website calls functions this script removes.
